@@ -25,6 +25,225 @@ String displayDate(BuildContext context, dynamic value, {bool time = false}) {
       : day;
 }
 
+enum TrackToastTone { error, success, info }
+
+class TrackToast {
+  static OverlayEntry? _entry;
+
+  static void error(
+    BuildContext context,
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) => _show(
+    context,
+    message,
+    TrackToastTone.error,
+    actionLabel: actionLabel,
+    onAction: onAction,
+  );
+
+  static void success(
+    BuildContext context,
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) => _show(
+    context,
+    message,
+    TrackToastTone.success,
+    actionLabel: actionLabel,
+    onAction: onAction,
+  );
+
+  static void info(
+    BuildContext context,
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+    bool selectable = false,
+  }) => _show(
+    context,
+    message,
+    TrackToastTone.info,
+    actionLabel: actionLabel,
+    onAction: onAction,
+    selectable: selectable,
+  );
+
+  static void _show(
+    BuildContext context,
+    String message,
+    TrackToastTone tone, {
+    String? actionLabel,
+    VoidCallback? onAction,
+    bool selectable = false,
+  }) {
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return;
+    _entry?.remove();
+    final themes = InheritedTheme.capture(from: context, to: overlay.context);
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => themes.wrap(
+        _TrackToastBanner(
+          key: UniqueKey(),
+          message: message,
+          tone: tone,
+          actionLabel: actionLabel,
+          onAction: onAction,
+          selectable: selectable,
+          dismissed: () {
+            if (!identical(_entry, entry)) return;
+            _entry = null;
+            entry.remove();
+          },
+        ),
+      ),
+    );
+    _entry = entry;
+    overlay.insert(entry);
+  }
+}
+
+class _TrackToastBanner extends StatefulWidget {
+  const _TrackToastBanner({
+    super.key,
+    required this.message,
+    required this.tone,
+    required this.dismissed,
+    this.actionLabel,
+    this.onAction,
+    this.selectable = false,
+  });
+  final String message;
+  final TrackToastTone tone;
+  final String? actionLabel;
+  final VoidCallback dismissed;
+  final VoidCallback? onAction;
+  final bool selectable;
+
+  @override
+  State<_TrackToastBanner> createState() => _TrackToastBannerState();
+}
+
+class _TrackToastBannerState extends State<_TrackToastBanner> {
+  Timer? _hideTimer, _removeTimer;
+  bool _visible = false, _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _visible = true);
+    });
+    _hideTimer = Timer(const Duration(milliseconds: 1750), _dismiss);
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    _removeTimer?.cancel();
+    super.dispose();
+  }
+
+  void _dismiss() {
+    if (_closing) return;
+    _closing = true;
+    if (mounted) setState(() => _visible = false);
+    _removeTimer = Timer(const Duration(milliseconds: 220), widget.dismissed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final (background, foreground, icon) = switch (widget.tone) {
+      TrackToastTone.error => dark
+          ? (const Color(0xff421c20), const Color(0xffffb8b8), Icons.error_outline_rounded)
+          : (const Color(0xffffe9e9), const Color(0xffa92828), Icons.error_outline_rounded),
+      TrackToastTone.success => dark
+          ? (const Color(0xff193b25), const Color(0xffa7e6b2), Icons.check_circle_outline_rounded)
+          : (const Color(0xffe8f6eb), const Color(0xff205f32), Icons.check_circle_outline_rounded),
+      TrackToastTone.info => dark
+          ? (const Color(0xff1c304b), const Color(0xffb9d4ff), Icons.notifications_none_rounded)
+          : (const Color(0xffeaf2ff), const Color(0xff2858a5), Icons.notifications_none_rounded),
+    };
+    final font = Directionality.of(context) == TextDirection.rtl
+        ? 'IBM Plex Sans Arabic'
+        : 'IBM Plex Sans';
+    final width = MediaQuery.sizeOf(context).width - 32;
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width),
+              child: AnimatedSlide(
+                offset: _visible ? Offset.zero : const Offset(0, -.18),
+                duration: const Duration(milliseconds: 190),
+                curve: Curves.easeOutCubic,
+                child: AnimatedOpacity(
+                  opacity: _visible ? 1 : 0,
+                  duration: const Duration(milliseconds: 190),
+                  child: Material(
+                    color: background,
+                    borderRadius: BorderRadius.circular(18),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, color: foreground, size: 19),
+                          const SizedBox(width: 9),
+                          Flexible(
+                            child: widget.selectable
+                                ? SelectableText(
+                                    widget.message,
+                                    maxLines: 3,
+                                    style: TextStyle(color: foreground, fontFamily: font, fontSize: 13, height: 1.3),
+                                  )
+                                : Text(
+                                    widget.message,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: foreground, fontFamily: font, fontSize: 13, height: 1.3),
+                                  ),
+                          ),
+                          if (widget.actionLabel != null && widget.onAction != null) ...[
+                            const SizedBox(width: 8),
+                            TextButton(
+                              onPressed: () {
+                                widget.onAction!();
+                                _dismiss();
+                              },
+                              style: TextButton.styleFrom(
+                                foregroundColor: foreground,
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(widget.actionLabel!, style: TextStyle(fontFamily: font, fontWeight: FontWeight.w600)),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class LiveSearch extends StatefulWidget {
   const LiveSearch({
     super.key,

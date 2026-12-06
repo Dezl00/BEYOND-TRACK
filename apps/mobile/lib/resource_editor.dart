@@ -35,7 +35,6 @@ class ResourceEditor extends StatefulWidget {
 class _ResourceEditorState extends State<ResourceEditor> {
   final form = GlobalKey<FormState>();
   final values = <String, dynamic>{};
-  String error = '';
   bool busy = false;
   String get section => widget.section;
   String t(String a, String b) => widget.api.locale == 'ar' ? a : b;
@@ -186,10 +185,7 @@ class _ResourceEditorState extends State<ResourceEditor> {
 
   Future<void> save() async {
     if (busy || !form.currentState!.validate()) return;
-    setState(() {
-      busy = true;
-      error = '';
-    });
+    setState(() => busy = true);
     try {
       await widget.api.call('/api/commands', {
         'command': resourceCommands[section],
@@ -201,11 +197,10 @@ class _ResourceEditorState extends State<ResourceEditor> {
           widget.modal ? Map<String, dynamic>.of(values) : true,
         );
     } catch (e) {
-      if (mounted)
-        setState(() {
-          busy = false;
-          error = e.toString();
-        });
+      if (mounted) {
+        setState(() => busy = false);
+        TrackToast.error(context, e.toString());
+      }
     }
   }
 
@@ -345,7 +340,6 @@ class _ResourceEditorState extends State<ResourceEditor> {
                 v == true ? list.add(permission) : list.remove(permission);
               }),
             ),
-        if (error.isNotEmpty) Text(error),
         FilledButton(
           onPressed: busy ? null : save,
           child: Text(t('حفظ', 'Save')),
@@ -420,7 +414,10 @@ class _ResourceLookupState extends State<ResourceLookup> {
           next = res['next'];
         });
     } catch (e) {
-      if (mounted && current == epoch) setState(() => error = e.toString());
+      if (mounted && current == epoch) {
+        setState(() => error = e.toString());
+        TrackToast.error(context, e.toString());
+      }
     } finally {
       if (mounted && current == epoch) setState(() => busy = false);
     }
@@ -451,7 +448,7 @@ class _ResourceLookupState extends State<ResourceLookup> {
           if (error.isNotEmpty)
             TextButton(
               onPressed: () => load(more: rows.isNotEmpty),
-              child: Text(error),
+              child: Text(widget.api.locale == 'ar' ? 'إعادة المحاولة' : 'Retry'),
             ),
           if (next != null && !busy)
             TextButton(

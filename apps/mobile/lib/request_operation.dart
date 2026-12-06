@@ -28,20 +28,25 @@ class _RequestOperationState extends State<RequestOperation> {
   late String notes = widget.action == 'edit'
       ? widget.request['notes'] ?? ''
       : '';
-  String date = '', supplier = '', error = '';
+  String date = '', supplier = '';
   bool busy = false;
   String get action => widget.action;
   List get lines => widget.request['lines'];
   String t(String a, String b) => widget.api.locale == 'ar' ? a : b;
-  late final suppliers = widget.api.page(
-    '/api/options?resource=suppliers&selectable=1',
-  );
+  late Future<Map<String, dynamic>> suppliers = loadSuppliers();
+  Future<Map<String, dynamic>> loadSuppliers() async {
+    try {
+      return await widget.api.page(
+        '/api/options?resource=suppliers&selectable=1',
+      );
+    } catch (e) {
+      if (mounted) TrackToast.error(context, e.toString());
+      rethrow;
+    }
+  }
   Future<void> attach(String purpose, List<Map<String, String>> files) async {
     if (busy) return;
-    setState(() {
-      busy = true;
-      error = '';
-    });
+    setState(() => busy = true);
     try {
       final added = await widget.api.pickAttachments(
         widget.request['id'],
@@ -50,7 +55,7 @@ class _RequestOperationState extends State<RequestOperation> {
       );
       if (mounted) files.addAll(added);
     } catch (e) {
-      error = e.toString();
+      if (mounted) TrackToast.error(context, e.toString());
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -143,27 +148,30 @@ class _RequestOperationState extends State<RequestOperation> {
               (decisions[l['id']] == false &&
                   (comments[l['id']] ?? '').trim().isEmpty),
         )) {
-      setState(
-        () => error = t(
+      TrackToast.error(
+        context,
+        t(
           'راجع كل مادة وأدخل سبب الرفض',
           'Review every item and enter a reason for each rejection',
         ),
       );
       return;
     }
-    setState(() {
-      busy = true;
-      error = '';
-    });
+    setState(() => busy = true);
     try {
       await widget.api.call('/api/commands', {'command': cmd, 'data': data});
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        TrackToast.success(
+          context,
+          t('تم تنفيذ الإجراء بنجاح', 'Action completed successfully'),
+        );
+        Navigator.pop(context, true);
+      }
     } catch (e) {
-      if (mounted)
-        setState(() {
-          busy = false;
-          error = e.toString();
-        });
+      if (mounted) {
+        setState(() => busy = false);
+        TrackToast.error(context, e.toString());
+      }
     }
   }
 
@@ -207,7 +215,11 @@ class _RequestOperationState extends State<RequestOperation> {
           FutureBuilder(
             future: suppliers,
             builder: (_, s) {
-              if (s.hasError) return Text(s.error.toString());
+              if (s.hasError)
+                return TextButton(
+                  onPressed: () => setState(() => suppliers = loadSuppliers()),
+                  child: Text(t('إعادة تحميل الموردين', 'Retry suppliers')),
+                );
               return DropdownButtonFormField<String>(
                 decoration: InputDecoration(labelText: t('المورد', 'Supplier')),
                 items: [
@@ -325,7 +337,6 @@ class _RequestOperationState extends State<RequestOperation> {
             alternatives,
             t('عروض بديلة', 'Alternative offers'),
           ),
-        if (error.isNotEmpty) Text(error),
         const SizedBox(height: 16),
         FilledButton(
           onPressed: busy ? null : save,

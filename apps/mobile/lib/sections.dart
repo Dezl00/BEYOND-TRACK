@@ -239,7 +239,7 @@ class _SectionPageState extends State<SectionPage> {
         await widget.api.page(path, force: force, preview: more ? null : apply),
       );
     } catch (e) {
-      if (mounted && version == generation)
+      if (mounted && version == generation) {
         setState(() {
           if (e is ApiFailure && [401, 403, 404].contains(e.status)) {
             rows.clear();
@@ -249,6 +249,8 @@ class _SectionPageState extends State<SectionPage> {
           }
           error = e.toString();
         });
+        TrackToast.error(context, e.toString());
+      }
     } finally {
       if (mounted && version == generation) setState(() => busy = false);
     }
@@ -268,10 +270,7 @@ class _SectionPageState extends State<SectionPage> {
             'data': {'id': row['id']},
           });
         } catch (e) {
-          if (mounted)
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(e.toString())));
+          if (mounted) TrackToast.error(context, e.toString());
         }
       }
       if (!mounted) return;
@@ -327,7 +326,11 @@ class _SectionPageState extends State<SectionPage> {
     final saved = await Navigator.of(
       context,
     ).push<bool>(MaterialPageRoute(builder: (_) => ImportBoq(api: widget.api)));
-    if (saved == true && mounted) await load();
+    if (saved == true && mounted) {
+      await load();
+      if (mounted)
+        TrackToast.success(context, t('تم الاستيراد بنجاح', 'Imported successfully'));
+    }
   }
 
   Future<void> printReport() async {
@@ -363,10 +366,7 @@ class _SectionPageState extends State<SectionPage> {
           ].where((v) => v != null).join(' · '),
       ]);
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) TrackToast.error(context, e.toString());
     }
   }
 
@@ -408,6 +408,8 @@ class _SectionPageState extends State<SectionPage> {
         );
       }
       await load(force: true);
+      if (mounted)
+        TrackToast.success(context, t('تم الحفظ بنجاح', 'Saved successfully'));
     }
   }
 
@@ -424,12 +426,16 @@ class _SectionPageState extends State<SectionPage> {
           'active': nextValue,
         },
       });
+      if (mounted)
+        TrackToast.success(
+          context,
+          nextValue
+              ? t('تم تفعيل العنصر', 'Item activated')
+              : t('تم إيقاف العنصر', 'Item deactivated'),
+        );
       if (mounted) await load(force: true);
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) TrackToast.error(context, e.toString());
     } finally {
       if (mounted) setState(() => pendingActivation.remove(id));
     }
@@ -449,6 +455,7 @@ class _SectionPageState extends State<SectionPage> {
     if (keyName == 'projects' && selectedProject == row['id'])
       widget.api.project.value = (id: '', name: '');
     await load(force: true);
+    if (mounted) TrackToast.success(context, t('تم الحذف', 'Deleted'));
   }
 
   Widget catalogTable() {
@@ -729,14 +736,9 @@ class _SectionPageState extends State<SectionPage> {
           if (i == (tabular ? 2 : rows.length + 1)) {
             if (busy) return const SizedBox.shrink();
             if (error.isNotEmpty)
-              return Column(
-                children: [
-                  Text(error),
-                  TextButton(
-                    onPressed: () => load(more: rows.isNotEmpty),
-                    child: Text(t('إعادة المحاولة', 'Retry')),
-                  ),
-                ],
+              return TextButton(
+                onPressed: () => load(more: rows.isNotEmpty),
+                child: Text(t('إعادة المحاولة', 'Retry')),
               );
             if (next != null)
               return TextButton(
@@ -841,10 +843,7 @@ class _RequestDetailState extends State<RequestDetail> {
           olderCursor = page['history']['next'];
         });
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) TrackToast.error(context, e.toString());
     } finally {
       if (mounted && version == historyVersion)
         setState(() => loadingHistory = false);
@@ -858,8 +857,14 @@ class _RequestDetailState extends State<RequestDetail> {
     '',
   );
   String get path => '/requests/${widget.id}';
-  Future<Map<String, dynamic>> fetch({bool force = false}) =>
-      widget.api.page('/api$path', force: force);
+  Future<Map<String, dynamic>> fetch({bool force = false}) async {
+    try {
+      return await widget.api.page('/api$path', force: force);
+    } catch (e) {
+      if (mounted) TrackToast.error(context, e.toString());
+      rethrow;
+    }
+  }
   void refresh() => setState(() {
     olderEvents.clear();
     loadedHistory = false;
@@ -920,11 +925,13 @@ class _RequestDetailState extends State<RequestDetail> {
           'reason': reason,
         },
       });
-    } catch (e) {
       if (mounted)
-        ScaffoldMessenger.of(
+        TrackToast.success(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+          t('تم تحديث حالة الطلب', 'Request status updated'),
+        );
+    } catch (e) {
+      if (mounted) TrackToast.error(context, e.toString());
     } finally {
       if (mounted)
         setState(() {
@@ -956,7 +963,6 @@ class _RequestDetailState extends State<RequestDetail> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(s.error.toString()),
                 TextButton(
                   onPressed: refresh,
                   child: Text(t('إعادة المحاولة', 'Retry')),
@@ -1222,10 +1228,7 @@ class _RequestDetailState extends State<RequestDetail> {
                     try {
                       await widget.api.openAttachment(f['id']);
                     } catch (e) {
-                      if (context.mounted)
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text(e.toString())));
+                      if (context.mounted) TrackToast.error(context, e.toString());
                     }
                   },
                 ),

@@ -17,9 +17,7 @@ Future<bool> prepareNavigation(
         ModalRoute.of(context)?.isCurrent != false;
   } catch (error) {
     if (context.mounted && session == api.session) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      TrackToast.error(context, error.toString());
     }
     return false;
   }
@@ -137,7 +135,10 @@ class _ProjectPickerState extends State<_ProjectPicker> {
           cursor = response['next'];
         });
     } catch (e) {
-      if (mounted) setState(() => issue = e.toString());
+      if (mounted) {
+        setState(() => issue = e.toString());
+        TrackToast.error(context, e.toString());
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -208,7 +209,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
                   ),
                 if (issue != null)
                   ListTile(
-                    title: Text(issue!),
+                    title: Text(widget.arabic ? 'تعذر تحميل المشاريع' : 'Could not load projects'),
                     subtitle: Text(widget.arabic ? 'إعادة المحاولة' : 'Retry'),
                     onTap: () {
                       load();
@@ -401,16 +402,18 @@ class _NotificationMenu extends StatefulWidget {
 class _NotificationMenuState extends State<_NotificationMenu> {
   late Future<Map<String, dynamic>> page = fetch();
   bool saving = false;
-  String error = '';
   bool get ar => widget.api.locale == 'ar';
-  Future<Map<String, dynamic>> fetch() =>
-      widget.api.page('/api/v1/pages/notifications', force: true);
+  Future<Map<String, dynamic>> fetch() async {
+    try {
+      return await widget.api.page('/api/v1/pages/notifications', force: true);
+    } catch (e) {
+      if (mounted) TrackToast.error(context, e.toString());
+      rethrow;
+    }
+  }
   Future<void> read([Map? item]) async {
     if (saving) return;
-    setState(() {
-      saving = true;
-      error = '';
-    });
+    setState(() => saving = true);
     try {
       if (item == null || item['read_at'] == null) {
         await widget.api.call('/api/commands', {
@@ -422,12 +425,16 @@ class _NotificationMenuState extends State<_NotificationMenu> {
       if (item != null) {
         Navigator.pop(context, item['request_id']);
       } else {
+        TrackToast.success(
+          context,
+          ar ? 'تم تحديد الإشعارات كمقروءة' : 'Notifications marked as read',
+        );
         setState(() {
           page = fetch();
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) TrackToast.error(context, e.toString());
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -492,7 +499,6 @@ class _NotificationMenuState extends State<_NotificationMenu> {
             );
           },
         ),
-        if (error.isNotEmpty) Text(error),
         TextButton(
           onPressed: () => Navigator.pop(context, 'all'),
           child: Text(ar ? 'عرض كل الإشعارات' : 'View all notifications'),

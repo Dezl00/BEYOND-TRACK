@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'resource_editor.dart';
+import 'track_widgets.dart';
 
 const catalogLevels = ['mains', 'seconds', 'leaves'];
 
@@ -119,16 +120,13 @@ class DeleteResourceDialog extends StatefulWidget {
 
 class _DeleteResourceDialogState extends State<DeleteResourceDialog> {
   String? challenge;
-  String code = '', error = '';
+  String code = '';
   bool busy = false;
   bool get project => widget.resource == 'project';
   String t(String a, String e) => widget.api.locale == 'ar' ? a : e;
   Future<void> submit() async {
     if (busy) return;
-    setState(() {
-      busy = true;
-      error = '';
-    });
+    setState(() => busy = true);
     try {
       final res = await widget.api.call('/api/commands', {
         'command': project
@@ -149,11 +147,15 @@ class _DeleteResourceDialogState extends State<DeleteResourceDialog> {
       if (!mounted) return;
       if (project && challenge == null) {
         setState(() => challenge = res['challenge']);
+        TrackToast.success(
+          context,
+          t('تم إرسال رمز التحقق', 'Verification code sent'),
+        );
       } else {
         Navigator.pop(context, true);
       }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) TrackToast.error(context, e.toString());
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -184,7 +186,6 @@ class _DeleteResourceDialogState extends State<DeleteResourceDialog> {
               ),
               onChanged: (v) => setState(() => code = v.trim()),
             ),
-          if (error.isNotEmpty) Text(error),
         ],
       ),
       actions: [

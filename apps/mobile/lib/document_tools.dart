@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'api.dart';
 import 'track_header.dart';
+import 'track_widgets.dart';
 
 const documents = MethodChannel('online.beyondtrack.app/device');
 Map<String, String> headers(TrackApi api) {
@@ -42,9 +43,7 @@ Future<void> saveDownload(
     }
   } catch (e) {
     if (context.mounted)
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.toString())));
+      TrackToast.error(context, e.toString());
   }
 }
 
@@ -63,9 +62,7 @@ Future<void> printDocument(
     });
   } catch (e) {
     if (context.mounted)
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.toString())));
+      TrackToast.error(context, e.toString());
   } finally {
     api.pickingFile = false;
   }
@@ -81,16 +78,12 @@ class ImportBoq extends StatefulWidget {
 class _ImportBoqState extends State<ImportBoq> {
   List rows = [];
   bool valid = false, busy = false;
-  String error = '';
   String t(String a, String b) => widget.api.locale == 'ar' ? a : b;
   Future<void> submit({bool commit = false, List? edited}) async {
     if (busy) return;
     final api = widget.api, project = widget.api.project.value.id;
     if (project.isEmpty) return;
-    setState(() {
-      busy = true;
-      error = '';
-    });
+    setState(() => busy = true);
     try {
       final req =
           http.MultipartRequest('POST', TrackApi.origin.resolve('/api/import'))
@@ -155,7 +148,7 @@ class _ImportBoqState extends State<ImportBoq> {
         valid = data['valid'];
       });
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) TrackToast.error(context, e.toString());
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -200,7 +193,6 @@ class _ImportBoqState extends State<ImportBoq> {
                   onPressed: busy || !valid ? null : () => submit(commit: true),
                   child: Text(t('تأكيد الاستيراد', 'Confirm import')),
                 ),
-              if (error.isNotEmpty) Text(error),
               if (busy) const LinearProgressIndicator(),
             ],
           );

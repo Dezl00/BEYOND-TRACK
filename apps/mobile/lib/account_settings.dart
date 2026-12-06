@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'section_labels.dart';
 import 'track_header.dart';
+import 'track_widgets.dart';
 
 class AccountSettings extends StatefulWidget {
   const AccountSettings({
@@ -78,12 +79,16 @@ class _AccountSettingsState extends State<AccountSettings> {
       ready = true;
     } catch (e) {
       error = e.toString();
+      if (mounted) TrackToast.error(context, error);
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
-  Future<void> run(Future<void> Function() task) async {
+  Future<void> run(
+    Future<void> Function() task, {
+    String? successMessage,
+  }) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -91,8 +96,11 @@ class _AccountSettingsState extends State<AccountSettings> {
     });
     try {
       await task();
+      if (mounted && successMessage != null)
+        TrackToast.success(context, successMessage);
     } catch (e) {
       error = e.toString();
+      if (mounted) TrackToast.error(context, error);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -105,7 +113,10 @@ class _AccountSettingsState extends State<AccountSettings> {
           ? {...settings, 'policies': policies}
           : {'otpEnabled': otp, 'preferences': policies},
     });
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      TrackToast.success(context, t('تم الحفظ بنجاح', 'Saved successfully'));
+      Navigator.pop(context);
+    }
   }
 
   Widget toggle(String label, bool value, ValueChanged<bool>? change) =>
@@ -121,9 +132,10 @@ class _AccountSettingsState extends State<AccountSettings> {
       padding: const EdgeInsets.all(16),
       children: [
         if (error.isNotEmpty)
-          ListTile(
-            title: Text(error),
-            trailing: IconButton(
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: IconButton(
+              tooltip: t('إعادة المحاولة', 'Retry'),
               icon: const Icon(Icons.refresh),
               onPressed: load,
             ),
@@ -184,7 +196,7 @@ class _AccountSettingsState extends State<AccountSettings> {
                                   'data': {'id': s['id']},
                                 });
                                 sessions.remove(s);
-                              }),
+                              }, successMessage: t('تم إنهاء الجلسة', 'Session revoked')),
                       ),
               ),
             if (next != null)

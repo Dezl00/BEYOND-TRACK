@@ -119,12 +119,14 @@ class _OverviewState extends State<Overview> {
     try {
       apply(await widget.api.page(dashboardPath, force: force, preview: apply));
     } catch (e) {
-      if (mounted && revision == generation)
+      if (mounted && revision == generation) {
         setState(() {
           if (e is ApiFailure && [401, 403, 404].contains(e.status))
             dashboard = null;
           issue = e.toString();
         });
+        TrackToast.error(context, e.toString());
+      }
     }
   }
 
@@ -197,14 +199,11 @@ class _OverviewState extends State<Overview> {
     if (!mounted || sent != true) return;
     final pending = await queue.items();
     if (mounted)
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            pending.isEmpty
-                ? t('تم الإرسال', 'Submitted')
-                : t('راجع قائمة الإرسال', 'Check submission queue'),
-          ),
-        ),
+      TrackToast.success(
+        context,
+        pending.isEmpty
+            ? t('تم الإرسال', 'Submitted')
+            : t('راجع قائمة الإرسال', 'Check submission queue'),
       );
   }
 

@@ -91,7 +91,7 @@ class _RequestsListState extends State<RequestsList> {
         ),
       );
     } catch (e) {
-      if (mounted && version == generation)
+      if (mounted && version == generation) {
         setState(() {
           if (e is ApiFailure && [401, 403, 404].contains(e.status)) {
             rows.clear();
@@ -99,6 +99,8 @@ class _RequestsListState extends State<RequestsList> {
           }
           error = e.toString();
         });
+        TrackToast.error(context, e.toString());
+      }
     } finally {
       if (mounted && version == generation) setState(() => busy = false);
     }
@@ -222,9 +224,7 @@ class _RequestsListState extends State<RequestsList> {
         if (!busy && error.isNotEmpty)
           TextButton(
             onPressed: () => load(reset: rows.isEmpty),
-            child: Text(
-              t('تعذر التحميل — إعادة المحاولة', 'Could not load — retry'),
-            ),
+            child: Text(t('إعادة المحاولة', 'Retry')),
           ),
         if (!busy && rows.isEmpty && error.isEmpty)
           Text(t('لا توجد طلبات', 'No requests')),

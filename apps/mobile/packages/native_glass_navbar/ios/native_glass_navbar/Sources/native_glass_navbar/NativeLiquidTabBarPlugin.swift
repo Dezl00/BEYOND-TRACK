@@ -11,7 +11,7 @@ public class NativeLiquidTabBarPlugin: NSObject, FlutterPlugin {
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "native_liquid_tab_bar", binaryMessenger: registrar.messenger())
-    let instance = NativeLiquidTabBarPlugin(presentingViewController: registrar.viewController())
+    let instance = NativeLiquidTabBarPlugin(presentingViewController: registrar.viewController)
     registrar.addMethodCallDelegate(instance, channel: channel)
 
     let factory = NativeTabBarFactory(messenger: registrar.messenger())

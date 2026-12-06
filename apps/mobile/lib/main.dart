@@ -50,7 +50,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
 
   late final devicePush = DeviceNotifications(api);
   bool pushEnabled = false, pushBusy = false;
-  String pushError = '';
   Future<void> restorePush() async {
     final user = profile?['id'], session = api.session;
     if (!mounted ||
@@ -68,14 +67,14 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       if (mounted && session == api.session)
         setState(() {
           pushEnabled = authorized;
-          pushError = '';
         });
     } catch (e) {
-      if (mounted && session == api.session)
+      if (mounted && session == api.session) {
         setState(() {
-          pushError = e.toString();
           pushEnabled = false;
         });
+        toastError(e.toString());
+      }
     } finally {
       if (mounted) setState(() => pushBusy = false);
     }
@@ -86,7 +85,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     final session = api.session;
     setState(() {
       pushBusy = true;
-      pushError = '';
     });
     try {
       await devicePush.update(profile!['id'], value);
@@ -95,24 +93,19 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     } on NotificationPermissionDenied {
       if (mounted && session == api.session) {
         setState(() => pushEnabled = false);
-        messenger.currentState?.showSnackBar(
-          SnackBar(
-            content: Text(
-              t(
-                'يحتاج التطبيق إلى إذن الإشعارات',
-                'Notification permission is required',
-              ),
-            ),
-            action: SnackBarAction(
-              label: t('الإعدادات', 'Settings'),
-              onPressed: devicePush.openSettings,
-            ),
-          ),
-        );
+        final target = toastContext;
+        if (target != null)
+          TrackToast.error(
+            target,
+            t('يحتاج التطبيق إلى إذن الإشعارات', 'Notification permission is required'),
+            actionLabel: t('الإعدادات', 'Settings'),
+            onAction: devicePush.openSettings,
+          );
       }
     } catch (e) {
-      if (mounted && session == api.session)
-        setState(() => pushError = e.toString());
+      if (mounted && session == api.session) {
+        toastError(e.toString());
+      }
     } finally {
       if (mounted) setState(() => pushBusy = false);
     }
@@ -120,6 +113,11 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
 
   final homePage = GlobalKey();
   final messenger = GlobalKey<ScaffoldMessengerState>();
+  BuildContext? get toastContext => homePage.currentContext ?? messenger.currentContext;
+  void toastError(String message) {
+    final target = toastContext;
+    if (target != null) TrackToast.error(target, message);
+  }
   StreamSubscription<RemoteMessage>? foregroundMessage;
   String? notifiedRequest;
   StreamSubscription<RemoteMessage>? openedMessage;
@@ -143,15 +141,14 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         const MethodChannel(
           'online.beyondtrack.app/device',
         ).invokeMethod<void>('foregroundTone');
-        messenger.currentState?.showSnackBar(
-          SnackBar(
-            content: Text(title),
-            action: SnackBarAction(
-              label: t('عرض', 'View'),
-              onPressed: () => receiveLink(message),
-            ),
-          ),
-        );
+        final target = toastContext;
+        if (target != null)
+          TrackToast.info(
+            target,
+            title,
+            actionLabel: t('عرض', 'View'),
+            onAction: () => receiveLink(message),
+          );
       });
       openedMessage = FirebaseMessaging.onMessageOpenedApp.listen(receiveLink);
       final message = await FirebaseMessaging.instance.getInitialMessage();
@@ -189,7 +186,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       busy = false,
       dark = false,
       visible = false;
-  String locale = 'ar', mode = 'login', challenge = '', error = '';
+  String locale = 'ar', mode = 'login', challenge = '';
   Map<String, dynamic>? profile;
   String t(String ar, String en) => locale == 'ar' ? ar : en;
   @override
@@ -252,11 +249,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         'online.beyondtrack.app/device',
       ).invokeMethod<bool>('unlock');
       if (ok != true) {
-        setState(
-          () => error = t(
-            'فعّل قفل الجهاز ثم أعد المحاولة',
-            'Enable a device lock and retry',
-          ),
+        toastError(
+          t('فعّل قفل الجهاز ثم أعد المحاولة', 'Enable a device lock and retry'),
         );
         return;
       }
@@ -270,13 +264,13 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           unawaited(restorePush());
         } catch (e) {
           profile = null;
-          setState(() => error = e.toString());
+          toastError(e.toString());
         }
       }
       setState(() => locked = false);
       startSync();
     } catch (e) {
-      setState(() => error = e.toString());
+      toastError(e.toString());
     } finally {
       authenticating = false;
     }
@@ -304,18 +298,16 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           }
         })
         .catchError((Object e) {
-          if (mounted && session == api.session)
-            setState(() => error = e.toString());
+          if (mounted && session == api.session) {
+            toastError(e.toString());
+          }
         });
     await savingDisplay;
   }
 
   Future<void> submit() async {
     if (busy) return;
-    setState(() {
-      busy = true;
-      error = '';
-    });
+    setState(() => busy = true);
     try {
       final data = switch (mode) {
         'otp' => {'challenge': challenge, 'code': code.text.trim()},
@@ -352,7 +344,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         if (profile != null) startSync();
       }
     } catch (e) {
-      error = e.toString();
+      toastError(e.toString());
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -380,18 +372,14 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       await api.call('/api/auth/logout', {});
       devicePush.detach();
       pushEnabled = false;
-      pushError = '';
       notifiedRequest = null;
       syncTimer?.cancel();
       queue?.active = false;
       queue = null;
       await api.clear();
-      setState(() {
-        profile = null;
-        error = '';
-      });
+      setState(() => profile = null);
     } catch (e) {
-      setState(() => error = e.toString());
+      toastError(e.toString());
     }
   }
 
@@ -521,7 +509,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                         label: Text(t('فتح التطبيق', 'Unlock app')),
                       ),
                       legalLinks(),
-                      Text(error),
                     ],
                   ),
                 ),
@@ -678,7 +665,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                           ? null
                           : () => setState(() {
                               mode = mode == 'login' ? 'forgot' : 'login';
-                              error = '';
                               password.clear();
                               code.clear();
                             }),
@@ -689,7 +675,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                       ),
                     ),
                     legalLinks(),
-                    if (error.isNotEmpty) Text(error),
                   ],
                 ),
               ),
@@ -714,8 +699,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
               await const MethodChannel('online.beyondtrack.app/device')
                   .invokeMethod<void>('openLegalPage', item.$1);
             } on PlatformException {
-              messenger.currentState?.showSnackBar(
-                SnackBar(content: SelectableText('https://www.beyond-track.online/' + item.$1)),
+              TrackToast.info(
+                context,
+                'https://www.beyond-track.online/${item.$1}',
+                selectable: true,
               );
             }
           },
@@ -768,9 +755,9 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       });
       profile = await loadProfile();
       unawaited(restorePush());
-      setState(() => error = '');
+      setState(() {});
     } catch (e) {
-      setState(() => error = e.toString());
+      toastError(e.toString());
     }
   }
 
@@ -878,11 +865,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
               onChanged: pushBusy ? null : togglePush,
             ),
           ),
-          if (pushError.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(pushError),
-            ),
           if (me['force_password_change'] != true)
             for (final item in [
               (
@@ -939,7 +921,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             tap: () => logout(context),
           ),
           legalLinks(),
-          if (error.isNotEmpty) Text(error),
         ],
       ),
     );

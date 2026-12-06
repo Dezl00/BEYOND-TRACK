@@ -38,7 +38,7 @@ class RequestForm extends StatefulWidget {
 
 class _RequestFormState extends State<RequestForm> {
   final lines = <String, Map<String, String>>{};
-  String notes = '', requiredBy = '', error = '';
+  String notes = '', requiredBy = '';
   bool busy = false;
   String t(String a, String e) => widget.arabic ? a : e;
   Future<void> send() async {
@@ -51,8 +51,9 @@ class _RequestFormState extends State<RequestForm> {
               ).hasMatch(line['quantity'] ?? '') ||
               double.parse(line['quantity']!) <= 0,
         )) {
-      setState(
-        () => error = t(
+      TrackToast.error(
+        context,
+        t(
           'أدخل نطاق الاستخدام والمادة والكمية',
           'Enter the usage scope, materials and quantities',
         ),
@@ -77,11 +78,10 @@ class _RequestFormState extends State<RequestForm> {
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted)
-        setState(() {
-          busy = false;
-          error = e.toString();
-        });
+      if (mounted) {
+        setState(() => busy = false);
+        TrackToast.error(context, e.toString());
+      }
     }
   }
 
@@ -175,7 +175,6 @@ class _RequestFormState extends State<RequestForm> {
               onChanged: (v) => line['notes'] = v,
             ),
           ],
-          if (error.isNotEmpty) Text(error),
         ],
       ),
     ),
