@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'track_header.dart';
+import 'track_widgets.dart';
 
 class RequestOperation extends StatefulWidget {
   const RequestOperation({
@@ -224,11 +225,12 @@ class _RequestOperationState extends State<RequestOperation> {
             title: Text(t('تاريخ التوريد', 'Expected delivery')),
             subtitle: Text(date),
             onTap: () async {
-              final d = await showDatePicker(
-                context: context,
+              final d = await selectWheelDate(
+                context,
                 firstDate: DateTime(2020),
                 lastDate: DateTime(2100),
-                initialDate: DateTime.now(),
+                initialDate: DateTime.tryParse(date) ?? DateTime.now(),
+                arabic: widget.api.locale == 'ar',
               );
               if (d != null && mounted)
                 setState(() => date = d.toIso8601String().split('T').first);

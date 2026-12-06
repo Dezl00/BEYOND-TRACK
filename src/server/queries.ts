@@ -80,7 +80,7 @@ export async function listRequests(a: Actor, q: Query, mode = "requests") {
                 sql`,`,
               )})`
             : sql``
-      } AND (${q.q}='' OR r.number::text ILIKE ${"%" + q.q + "%"} OR p.name ILIKE ${"%" + q.q + "%"}) ${c ? sql`AND (r.created_at,r.id)<(${c.at}::timestamptz,${c.id}::uuid)` : sql``} ORDER BY r.created_at DESC,r.id DESC LIMIT 26`,
+      } ${q.from ? sql`AND r.created_at>=(${q.from}::date::timestamp AT TIME ZONE 'Asia/Riyadh')` : sql``} ${q.to ? sql`AND r.created_at<((${q.to}::date+1)::timestamp AT TIME ZONE 'Asia/Riyadh')` : sql``} AND (${q.q}='' OR r.number::text ILIKE ${"%" + q.q + "%"} OR p.name ILIKE ${"%" + q.q + "%"}) ${c ? sql`AND (r.created_at,r.id)<(${c.at}::timestamptz,${c.id}::uuid)` : sql``} ORDER BY r.created_at DESC,r.id DESC LIMIT 26`,
     ),
     true,
   );

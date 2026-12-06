@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:native_glass_navbar/native_glass_navbar.dart';
 import 'section_labels.dart';
 
 const trackBlue = Color(0xff0759ea);
@@ -47,26 +50,34 @@ class _LiveSearchState extends State<LiveSearch> {
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller,
-    style: const TextStyle(fontSize: 13),
-    textInputAction: TextInputAction.search,
-    onChanged: (v) {
-      timer?.cancel();
-      timer = Timer(
-        const Duration(milliseconds: 180),
-        () => widget.changed(v.trim()),
-      );
-    },
-    decoration: InputDecoration(
-      hintText: widget.label,
-      isDense: true,
-      filled: true,
-      contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
-      prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-      prefixIcon: const Icon(Icons.search_rounded, size: 18),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final arabic = Directionality.of(context) == TextDirection.rtl;
+    final font = arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
+    return TextField(
+      controller: controller,
+      style: TextStyle(fontSize: 13, fontFamily: font),
+      textInputAction: TextInputAction.search,
+      onChanged: (v) {
+        timer?.cancel();
+        timer = Timer(
+          const Duration(milliseconds: 180),
+          () => widget.changed(v.trim()),
+        );
+      },
+      decoration: InputDecoration(
+        hintText: widget.label,
+        hintStyle: TextStyle(fontFamily: font),
+        isDense: true,
+        filled: true,
+        contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 36,
+          minHeight: 36,
+        ),
+        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+      ),
+    );
+  }
 }
 
 class StatusBadge extends StatelessWidget {
@@ -104,12 +115,15 @@ class StatusBadge extends StatelessWidget {
       16 => (0xffdceff0, 0xff276166),
       _ => (0xffedf0f4, 0xff485364),
     };
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final background = Color(bg);
+    final foreground = Color(fg);
     return Tooltip(
       message: label,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
-          color: Color(bg),
+          color: dark ? foreground.withValues(alpha: .24) : background,
           borderRadius: BorderRadius.circular(18),
         ),
         child: Text(
@@ -118,10 +132,13 @@ class StatusBadge extends StatelessWidget {
           maxLines: compact ? 2 : null,
           overflow: compact ? TextOverflow.ellipsis : null,
           style: TextStyle(
-            color: Color(fg),
+            color: dark
+                ? Color.lerp(foreground, Colors.white, .38)
+                : foreground,
             fontSize: 11,
             height: 1.2,
             fontWeight: FontWeight.w600,
+            fontFamily: arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans',
           ),
         ),
       ),
@@ -144,6 +161,7 @@ class StatusTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Theme.of(context).colorScheme;
+    final font = arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -159,6 +177,7 @@ class StatusTabs extends StatelessWidget {
                 side: BorderSide.none,
                 shape: const StadiumBorder(),
                 labelStyle: TextStyle(
+                  fontFamily: font,
                   fontSize: 12,
                   color: value == id ? Colors.white : palette.onSurface,
                 ),
@@ -166,8 +185,67 @@ class StatusTabs extends StatelessWidget {
                   id == null
                       ? (arabic ? 'الكل' : 'All')
                       : (arabic ? statusesArabic : statusesEnglish)[id],
+                  style: TextStyle(fontFamily: font),
                 ),
                 onSelected: (_) => changed(id),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class RequestDateFilters extends StatelessWidget {
+  const RequestDateFilters({
+    super.key,
+    required this.arabic,
+    required this.selected,
+    required this.rangeLabel,
+    required this.onPreset,
+    required this.onCustom,
+  });
+  final bool arabic;
+  final String selected, rangeLabel;
+  final ValueChanged<String> onPreset;
+  final VoidCallback onCustom;
+
+  @override
+  Widget build(BuildContext context) {
+    final font = arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
+    final scheme = Theme.of(context).colorScheme;
+    final labels = <(String, String)>[
+      ('all', arabic ? 'كل التاريخ' : 'Any date'),
+      ('week', arabic ? 'آخر أسبوع' : 'Last week'),
+      ('month', arabic ? 'آخر شهر' : 'Last month'),
+      (
+        'custom',
+        selected == 'custom' && rangeLabel.isNotEmpty
+            ? rangeLabel
+            : (arabic ? 'فترة مخصصة' : 'Custom range'),
+      ),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final (key, label) in labels)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6),
+              child: ChoiceChip(
+                showCheckmark: false,
+                selected: selected == key,
+                selectedColor: trackBlue,
+                backgroundColor: scheme.onSurface.withValues(alpha: .07),
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
+                labelStyle: TextStyle(
+                  fontFamily: font,
+                  fontSize: 12,
+                  color: selected == key ? Colors.white : scheme.onSurface,
+                ),
+                label: Text(label, style: TextStyle(fontFamily: font)),
+                onSelected: (_) => key == 'custom' ? onCustom() : onPreset(key),
               ),
             ),
         ],
@@ -380,14 +458,158 @@ class DateField extends StatelessWidget {
             onPressed: () => changed(''),
           ),
     onTap: () async {
-      final date = await showDatePicker(
-        context: context,
+      final date = await selectWheelDate(
+        context,
+        initialDate: DateTime.tryParse(value) ?? DateTime.now(),
         firstDate: DateTime(1900),
         lastDate: DateTime(2200),
-        initialDate: DateTime.tryParse(value) ?? DateTime.now(),
+        arabic: Directionality.of(context) == TextDirection.rtl,
       );
       if (date != null && context.mounted)
         changed(date.toIso8601String().split('T').first);
     },
   );
+}
+
+Future<DateTime?> selectWheelDate(
+  BuildContext context, {
+  required DateTime initialDate,
+  required DateTime firstDate,
+  required DateTime lastDate,
+  required bool arabic,
+}) async {
+  final initial = initialDate.isBefore(firstDate)
+      ? firstDate
+      : initialDate.isAfter(lastDate)
+      ? lastDate
+      : initialDate;
+  if (Theme.of(context).platform != TargetPlatform.iOS) {
+    return showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: firstDate,
+      lastDate: lastDate,
+    );
+  }
+  if (Theme.of(context).platform == TargetPlatform.iOS) {
+    try {
+      final value = await NativeWheelDatePicker.show(
+        initialDate: initial,
+        firstDate: firstDate,
+        lastDate: lastDate,
+        arabic: arabic,
+        dark: Theme.of(context).brightness == Brightness.dark,
+      );
+      if (value == null) return null;
+      return DateTime.tryParse(value);
+    } on MissingPluginException {
+      // Use the Flutter sheet if the native date-picker channel is unavailable.
+    } on PlatformException {
+      // Keep date selection available if native presentation fails.
+    }
+  }
+  return showModalBottomSheet<DateTime>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _WheelDateSheet(
+      initialDate: initial,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      arabic: arabic,
+    ),
+  );
+}
+
+class _WheelDateSheet extends StatefulWidget {
+  const _WheelDateSheet({
+    required this.initialDate,
+    required this.firstDate,
+    required this.lastDate,
+    required this.arabic,
+  });
+  final DateTime initialDate, firstDate, lastDate;
+  final bool arabic;
+  @override
+  State<_WheelDateSheet> createState() => _WheelDateSheetState();
+}
+
+class _WheelDateSheetState extends State<_WheelDateSheet> {
+  late DateTime selected = widget.initialDate;
+  String get font => widget.arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
+  String t(String ar, String en) => widget.arabic ? ar : en;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dateLabel = MaterialLocalizations.of(
+      context,
+    ).formatMediumDate(selected);
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+      child: Material(
+        color: theme.colorScheme.surface,
+        child: SizedBox(
+          height: 390 + MediaQuery.paddingOf(context).bottom,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.onSurface.withValues(alpha: .25),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 6),
+                child: Text(
+                  dateLabel,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontFamily: font,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: CupertinoDatePicker(
+                  mode: CupertinoDatePickerMode.date,
+                  initialDateTime: selected,
+                  minimumDate: widget.firstDate,
+                  maximumDate: widget.lastDate,
+                  onDateTimeChanged: (date) => setState(() => selected = date),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: trackBlue,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      minimumSize: const Size.fromHeight(50),
+                    ),
+                    onPressed: () => Navigator.pop(context, selected),
+                    child: Text(
+                      t('اختيار التاريخ', 'Choose date'),
+                      style: TextStyle(
+                        fontFamily: font,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(height: MediaQuery.paddingOf(context).bottom),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

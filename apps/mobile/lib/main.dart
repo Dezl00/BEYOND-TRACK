@@ -408,7 +408,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       debugShowCheckedModeBanner: false,
       locale: Locale(locale),
       supportedLocales: const [Locale('ar'), Locale('en')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      localizationsDelegates: [
+        ...GlobalMaterialLocalizations.delegates,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       themeAnimationDuration: Duration.zero,
       builder: (_, child) => Directionality(
         textDirection: locale == 'ar' ? TextDirection.rtl : TextDirection.ltr,

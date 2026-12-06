@@ -2,6 +2,7 @@
 library native_glass_navbar;
 
 export 'liquid_glass_helper.dart';
+export 'native_wheel_date_picker.dart';
 
 import 'dart:developer' as developer;
 
