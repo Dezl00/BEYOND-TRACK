@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:ui' show ImageFilter;
 import 'api.dart';
 import 'track_widgets.dart';
 import 'section_labels.dart';
@@ -30,17 +31,69 @@ Future<void> chooseProject(
   bool anchored = false,
 }) async {
   final picker = _ProjectPicker(api: api, arabic: api.locale == 'ar');
-  final selected = anchored
-      ? await anchoredPanel<({String id, String name})>(
-          context,
-          picker,
-          width: 232,
-        )
-      : await showDialog<({String id, String name})>(
-          context: context,
-          builder: (_) => Dialog(child: picker),
-        );
+  final selected = await showModalBottomSheet<({String id, String name})>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: .32),
+    builder: (_) =>
+        _ProjectPickerSheet(arabic: api.locale == 'ar', child: picker),
+  );
   if (selected != null && context.mounted) api.project.value = selected;
+}
+
+class _ProjectPickerSheet extends StatelessWidget {
+  const _ProjectPickerSheet({required this.arabic, required this.child});
+  final bool arabic;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+      child: Material(
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * .64,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withValues(alpha: .25),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 12, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        arabic ? 'اختيار المشروع' : 'Choose a project',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(child: child),
+              SizedBox(height: MediaQuery.paddingOf(context).bottom),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _ProjectPicker extends StatefulWidget {
@@ -63,10 +116,11 @@ class _ProjectPickerState extends State<_ProjectPicker> {
 
   Future<void> load() async {
     if (busy) return;
-    setState(() {
-      busy = true;
-      issue = null;
-    });
+    if (mounted)
+      setState(() {
+        busy = true;
+        issue = null;
+      });
     try {
       final response = await widget.api.page(
         Uri(
@@ -89,48 +143,105 @@ class _ProjectPickerState extends State<_ProjectPicker> {
     }
   }
 
+  final search = TextEditingController();
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(maxHeight: 268),
-    child: ListTileTheme(
-      data: const ListTileThemeData(
-        dense: true,
-        visualDensity: VisualDensity.compact,
-      ),
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.symmetric(vertical: 6),
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => StatefulBuilder(
+    builder: (context, redraw) {
+      final query = search.text.trim().toLowerCase();
+      final filtered = items
+          .where((row) => row['name'].toString().toLowerCase().contains(query))
+          .toList();
+      Widget tile(String name, String id) {
+        final selected = id == widget.api.project.value.id;
+        return ListTile(
+          title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: selected
+              ? Icon(
+                  Icons.check_circle,
+                  color: Theme.of(context).colorScheme.primary,
+                )
+              : null,
+          selected: selected,
+          onTap: () =>
+              Navigator.pop(context, (id: id, name: id.isEmpty ? '' : name)),
+        );
+      }
+
+      return Column(
         children: [
-          ListTile(
-            title: Text(widget.arabic ? 'كل المشاريع' : 'All projects'),
-            onTap: () => Navigator.pop(context, (id: '', name: '')),
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
+            child: TextField(
+              controller: search,
+              onChanged: (_) => redraw(() {}),
+              decoration: InputDecoration(
+                hintText: widget.arabic ? 'بحث عن مشروع' : 'Search projects',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: Theme.of(
+                  context,
+                ).colorScheme.onSurface.withValues(alpha: .05),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+            ),
           ),
-          for (final row in items)
-            ListTile(
-              title: Text(row['name']),
-              trailing: row['id'] == widget.api.project.value.id
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(context, (
-                id: row['id'] as String,
-                name: row['name'] as String,
-              )),
+          Expanded(
+            child: ListView(
+              children: [
+                tile(widget.arabic ? 'كل المشاريع' : 'All projects', ''),
+                for (final row in filtered)
+                  tile(row['name'].toString(), row['id'].toString()),
+                if (busy)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Center(child: CircularProgressIndicator.adaptive()),
+                  ),
+                if (issue != null)
+                  ListTile(
+                    title: Text(issue!),
+                    subtitle: Text(widget.arabic ? 'إعادة المحاولة' : 'Retry'),
+                    onTap: () {
+                      load();
+                      redraw(() {});
+                    },
+                  ),
+                if (!busy && issue == null && cursor != null)
+                  Center(
+                    child: TextButton(
+                      onPressed: () {
+                        load();
+                        redraw(() {});
+                      },
+                      child: Text(widget.arabic ? 'المزيد' : 'Load more'),
+                    ),
+                  ),
+                if (!busy && filtered.isEmpty && query.isNotEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        widget.arabic
+                            ? 'لا توجد مشاريع مطابقة'
+                            : 'No matching projects',
+                      ),
+                    ),
+                  ),
+              ],
             ),
-          if (busy) const LinearProgressIndicator(minHeight: 2),
-          if (issue != null)
-            ListTile(
-              title: Text(issue!),
-              subtitle: Text(widget.arabic ? 'إعادة المحاولة' : 'Retry'),
-              onTap: load,
-            ),
-          if (!busy && issue == null && cursor != null)
-            TextButton(
-              onPressed: load,
-              child: Text(widget.arabic ? 'المزيد' : 'More'),
-            ),
+          ),
         ],
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -160,7 +271,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
     toolbarHeight: 72,
     automaticallyImplyLeading: false,
     centerTitle: false,
-    leading: home || primary
+    leading: home
         ? null
         : BackButton(onPressed: back ?? () => Navigator.maybePop(context)),
     title: home
@@ -257,7 +368,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
         style: TextButton.styleFrom(foregroundColor: Colors.white),
         onPressed: () async {
           final old = api.project.value.id;
-          await chooseProject(ctx, api, anchored: true);
+          await chooseProject(ctx, api);
           if (ctx.mounted && old != api.project.value.id) afterChange?.call();
         },
         child: Row(

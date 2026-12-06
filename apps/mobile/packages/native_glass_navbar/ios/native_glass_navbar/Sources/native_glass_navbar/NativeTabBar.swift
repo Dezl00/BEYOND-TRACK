@@ -293,6 +293,10 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 			performModernFullRebuild()
 			return
 		}
+		guard !config.hasActionButton || config.standardItemCount <= 4 else {
+			assertionFailure("NativeGlassNavBar supports at most four tabs with an action button.")
+			return
+		}
 
 		var controllers: [UIViewController] = []
 		let count = config.standardItemCount
@@ -318,7 +322,7 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 			let actionVC = UIViewController()
 			actionVC.view.backgroundColor = .clear
 
-			let item = UITabBarItem(tabBarSystemItem: .search, tag: 99)
+			let item = UITabBarItem(title: nil, image: nil, tag: 99)
 			item.image = resolveSymbol(config.actionButtonSymbol)
 
 			actionVC.tabBarItem = item
@@ -360,6 +364,7 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 				return viewController
 			}
 			actionTab.preferredPlacement = .pinned
+			actionTab.tintColor = config.tintColor
 			newTabs.append(actionTab)
 		}
 

@@ -243,9 +243,9 @@ class RequestTable extends StatelessWidget {
     return Table(
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       columnWidths: const {
-        0: FlexColumnWidth(1.1),
-        1: FlexColumnWidth(.9),
-        2: FlexColumnWidth(1.35),
+        0: FlexColumnWidth(1.05),
+        1: FlexColumnWidth(.85),
+        2: FlexColumnWidth(1.5),
       },
       children: [
         TableRow(
@@ -268,26 +268,34 @@ class RequestTable extends StatelessWidget {
         for (final item in items)
           TableRow(
             decoration: BoxDecoration(
-              color: color.withValues(alpha: .05),
+              color: Theme.of(context).colorScheme.surface,
               border: Border(
                 bottom: BorderSide(
-                  width: 3,
-                  color: Theme.of(context).scaffoldBackgroundColor,
+                  width: .6,
+                  color: color.withValues(alpha: .10),
                 ),
               ),
             ),
             children: [
               for (final child in <Widget>[
-                Text(
-                  item['number'].toString(),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    item['number'].toString(),
+                    textAlign: TextAlign.start,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                Text(
-                  displayDate(context, item['created_at']),
-                  style: const TextStyle(fontSize: 11),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    displayDate(context, item['created_at']),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11),
+                  ),
                 ),
                 StatusBadge(item['status'], arabic, compact: true),
               ])

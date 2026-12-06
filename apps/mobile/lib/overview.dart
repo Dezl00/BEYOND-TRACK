@@ -30,21 +30,10 @@ class Overview extends StatefulWidget {
   State<Overview> createState() => _OverviewState();
 }
 
-class _OverviewState extends State<Overview>
-    with SingleTickerProviderStateMixin {
+class _OverviewState extends State<Overview> {
   String active = 'home';
-  String? outgoing;
   final visited = {'home'};
   int intent = 0, generation = 0;
-  double direction = 1;
-  late final motion =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 205),
-      )..addStatusListener((status) {
-        if (status == AnimationStatus.completed)
-          setState(() => outgoing = null);
-      });
   Map<String, dynamic>? dashboard;
   String issue = '';
   String get project => widget.api.project.value.id;
@@ -52,8 +41,7 @@ class _OverviewState extends State<Overview>
       .map((n) => n['key'] as String)
       .toSet();
   bool get canCreate =>
-      (widget.profile['permissions'] as List).contains('requests.create') &&
-      widget.queue != null;
+      (widget.profile['permissions'] as List).contains('requests.create');
   String t(String ar, String en) => widget.arabic ? ar : en;
   List<String> get tabs => [
     'home',
@@ -147,7 +135,6 @@ class _OverviewState extends State<Overview>
     widget.api.project.removeListener(projectChanged);
     widget.api.changes.removeListener(refreshHome);
     widget.queue?.removeListener(queueChanged);
-    motion.dispose();
     super.dispose();
   }
 
@@ -166,35 +153,51 @@ class _OverviewState extends State<Overview>
             !mounted ||
             ticket != intent))
       return;
-    final oldIndex = tabs.indexOf(navKey(active)),
-        newIndex = tabs.indexOf(navKey(key));
     setState(() {
-      outgoing = active;
-      direction =
-          newIndex < oldIndex || (newIndex == oldIndex && key == 'sections')
-          ? -1
-          : 1;
-      visited.removeWhere((item) => !tabs.contains(item) && item != outgoing);
+      visited.removeWhere((item) => !tabs.contains(item));
       visited.add(key);
       active = key;
     });
-    motion.forward(from: 0);
     if (key == 'home') refreshHome();
   }
 
-  void open(String key) => select(key == 'settings' ? 'account' : key);
+  Future<void> open(String key) async {
+    if (key == 'settings') key = 'account';
+    if (tabs.contains(key)) {
+      await select(key);
+      return;
+    }
+    if (!allowedSections(widget.profile).contains(key)) return;
+    final path = sectionPath(key, project);
+    if (!await prepareNavigation(context, widget.api, [path]) || !mounted)
+      return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SectionPage(
+          key: ValueKey('$key:${widget.arabic}'),
+          api: widget.api,
+          section: key,
+          profile: widget.profile,
+          back: () => Navigator.of(context).maybePop(),
+        ),
+      ),
+    );
+  }
+
   Future<void> createRequest() async {
+    final queue = widget.queue;
+    if (!canCreate || queue == null) return;
     if (project.isEmpty) await chooseProject(context, widget.api);
     if (!mounted || project.isEmpty) return;
     final sent = await openRequestForm(
       context,
       widget.api,
-      widget.queue!,
+      queue,
       project,
       widget.arabic,
     );
     if (!mounted || sent != true) return;
-    final pending = await widget.queue!.items();
+    final pending = await queue.items();
     if (mounted)
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -227,12 +230,12 @@ class _OverviewState extends State<Overview>
       'account': (Icons.person_outline, Icons.person),
     };
     return PopScope(
-      canPop: active == 'home',
+      canPop: active == 'home' || active == 'notifications',
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) select(tabs.contains(active) ? 'home' : 'sections');
+        if (!popped) select('home');
       },
       child: Scaffold(
-        appBar: active == 'account' || !tabs.contains(active)
+        appBar: active == 'account'
             ? null
             : TrackHeader(
                 api: widget.api,
@@ -240,7 +243,7 @@ class _OverviewState extends State<Overview>
                 primary: true,
                 title: active == 'home'
                     ? widget.profile['name']
-                    : labels[active]!,
+                    : (labels[active] ?? active),
                 account: () => select('account'),
                 onRequest: (id) => openRequestDetail(context, widget.api, id),
                 notifications: navigation.contains('notifications')
@@ -256,7 +259,9 @@ class _OverviewState extends State<Overview>
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 460),
+                      constraints: BoxConstraints(
+                        maxWidth: canCreate && widget.queue != null ? 390 : 460,
+                      ),
                       child: NativeGlassNavBar(
                         tabs: [
                           for (final key in tabs)
@@ -268,34 +273,55 @@ class _OverviewState extends State<Overview>
                         ],
                         currentIndex: selected,
                         onTap: selectIndex,
+                        actionButton: canCreate && widget.queue != null
+                            ? TabBarActionButton(
+                                symbol: 'plus',
+                                onTap: createRequest,
+                              )
+                            : null,
                         tintColor:
                             Theme.of(context).brightness == Brightness.dark
                             ? const Color(0xffb5d6ff)
                             : blue,
                         fallback: SafeArea(
                           top: false,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(40),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                              child: NavigationBar(
-                                backgroundColor: Theme.of(
-                                  context,
-                                ).colorScheme.surface.withValues(alpha: 0.35),
-                                surfaceTintColor: Colors.transparent,
-                                elevation: 0,
-                                selectedIndex: selected,
-                                onDestinationSelected: selectIndex,
-                                destinations: [
-                                  for (final key in tabs)
-                                    NavigationDestination(
-                                      icon: Icon(icons[key]!.$1),
-                                      selectedIcon: Icon(icons[key]!.$2),
-                                      label: labels[key]!,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (canCreate && widget.queue != null) ...[
+                                _FallbackGlassAction(onPressed: createRequest),
+                                const SizedBox(width: 10),
+                              ],
+                              Flexible(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(40),
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 14,
+                                      sigmaY: 14,
                                     ),
-                                ],
+                                    child: NavigationBar(
+                                      backgroundColor: Theme.of(context)
+                                          .colorScheme
+                                          .surface
+                                          .withValues(alpha: 0.35),
+                                      surfaceTintColor: Colors.transparent,
+                                      elevation: 0,
+                                      selectedIndex: selected,
+                                      onDestinationSelected: selectIndex,
+                                      destinations: [
+                                        for (final key in tabs)
+                                          NavigationDestination(
+                                            icon: Icon(icons[key]!.$1),
+                                            selectedIcon: Icon(icons[key]!.$2),
+                                            label: labels[key]!,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
                         ),
                       ),
@@ -367,12 +393,8 @@ class _OverviewState extends State<Overview>
                   ),
                 ),
         ),
-        floatingActionButton: active == 'requests' && canCreate
-            ? FloatingActionButton(
-                tooltip: t('طلب جديد', 'New request'),
-                onPressed: createRequest,
-                child: const Icon(Icons.add),
-              )
+        floatingActionButton: !ios && canCreate && widget.queue != null
+            ? _FallbackGlassAction(onPressed: createRequest)
             : null,
         body: ClipRect(
           child: Stack(
@@ -381,33 +403,12 @@ class _OverviewState extends State<Overview>
               for (final key in visited)
                 Offstage(
                   key: ValueKey(key),
-                  offstage: key != active && key != outgoing,
+                  offstage: key != active,
                   child: TickerMode(
-                    enabled: key == active || key == outgoing,
+                    enabled: key == active,
                     child: IgnorePointer(
                       ignoring: key != active,
-                      child: AnimatedBuilder(
-                        animation: motion,
-                        child: pageBody(key),
-                        builder: (ctx, child) {
-                          final progress = Curves.easeOutCubic.transform(
-                            motion.value,
-                          );
-                          final sign =
-                              Directionality.of(ctx) == TextDirection.rtl
-                              ? -direction
-                              : direction;
-                          final offset = key == active && outgoing != null
-                              ? (1 - progress) * sign
-                              : key == outgoing
-                              ? -progress * sign
-                              : 0.0;
-                          return FractionalTranslation(
-                            translation: Offset(offset, 0),
-                            child: child,
-                          );
-                        },
-                      ),
+                      child: pageBody(key),
                     ),
                   ),
                 ),
@@ -420,11 +421,7 @@ class _OverviewState extends State<Overview>
 
   Widget pageBody(String key) => switch (key) {
     'account' => widget.account,
-    'sections' => SectionDirectory(
-      profile: widget.profile,
-      arabic: widget.arabic,
-      open: open,
-    ),
+    'sections' => _sectionsBody(),
     'requests' => RequestsList(
       key: ValueKey('$project:${widget.arabic}'),
       api: widget.api,
@@ -434,14 +431,19 @@ class _OverviewState extends State<Overview>
       open: (id) => openRequestDetail(context, widget.api, id),
     ),
     'home' => home(),
-    _ => SectionPage(
-      key: ValueKey('$key:${widget.arabic}'),
-      api: widget.api,
-      section: key,
-      profile: widget.profile,
-      back: () => select('sections'),
-    ),
+    _ => const SizedBox.shrink(),
   };
+
+  Widget _sectionsBody() {
+    final child = SectionDirectory(
+      profile: widget.profile,
+      arabic: widget.arabic,
+      open: open,
+    );
+    return active == 'sections'
+        ? child
+        : Offstage(offstage: true, child: child);
+  }
 
   Widget home() {
     final palette = Theme.of(context).colorScheme;
@@ -567,26 +569,35 @@ class _OverviewState extends State<Overview>
                         decoration: BoxDecoration(
                           color: fill,
                           borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: blue.withValues(alpha: .12),
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(icon, color: blue, size: 19),
-                                const Spacer(),
+                                Row(
+                                  children: [
+                                    Icon(icon, color: blue, size: 19),
+                                    const Spacer(),
+                                    Text(
+                                      stats?[key]?.toString() ?? '—',
+                                      style: Theme.of(ctx).textTheme.titleLarge,
+                                    ),
+                                  ],
+                                ),
                                 Text(
-                                  stats?[key]?.toString() ?? '—',
-                                  style: Theme.of(ctx).textTheme.titleLarge,
+                                  label,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ],
                             ),
-                            Text(
-                              label,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                   ],
@@ -664,4 +675,38 @@ class _OverviewState extends State<Overview>
       ),
     );
   }
+}
+
+class _FallbackGlassAction extends StatelessWidget {
+  const _FallbackGlassAction({required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'New request',
+    child: ClipOval(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Material(
+          color: Theme.of(context).colorScheme.surface.withValues(alpha: .48),
+          shape: CircleBorder(
+            side: BorderSide(
+              color: Theme.of(
+                context,
+              ).colorScheme.onSurface.withValues(alpha: .14),
+            ),
+          ),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onPressed,
+            child: const SizedBox(
+              width: 52,
+              height: 52,
+              child: Icon(Icons.add_rounded, color: Color(0xff0759ea)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
