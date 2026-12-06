@@ -34,6 +34,7 @@ class _OverviewState extends State<Overview> {
   int intent = 0, generation = 0;
   Map<String, dynamic>? dashboard;
   String issue = '';
+  bool nativeGlassSupported = false;
   String get project => widget.api.project.value.id;
   Set<String> get navigation => (widget.profile['navigation'] as List)
       .map((n) => n['key'] as String)
@@ -60,12 +61,19 @@ class _OverviewState extends State<Overview> {
   @override
   void initState() {
     super.initState();
+    unawaited(_loadGlassSupport());
     dashboard = widget.api.snapshot(dashboardPath);
     widget.api.project.addListener(projectChanged);
     widget.api.changes.addListener(refreshHome);
     widget.queue?.addListener(queueChanged);
     refreshHome();
     warmRequests();
+  }
+
+  Future<void> _loadGlassSupport() async {
+    final supported = await LiquidGlassHelper.isLiquidGlassSupported();
+    if (mounted && nativeGlassSupported != supported)
+      setState(() => nativeGlassSupported = supported);
   }
 
   void warmRequests() {
@@ -257,77 +265,73 @@ class _OverviewState extends State<Overview> {
                     padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 0),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 500),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Directionality(
-                              textDirection: widget.arabic
-                                  ? TextDirection.rtl
-                                  : TextDirection.ltr,
-                              child: Row(
-                                children: [
-                                  if (canCreate && widget.queue != null) ...[
-                                    _FallbackGlassAction(
-                                      onPressed: createRequest,
-                                      arabic: widget.arabic,
-                                    ),
-                                    const SizedBox(width: 10),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Directionality(
+                          textDirection: widget.arabic
+                              ? TextDirection.rtl
+                              : TextDirection.ltr,
+                          child: Row(
+                            crossAxisAlignment: nativeGlassSupported
+                                ? CrossAxisAlignment.start
+                                : CrossAxisAlignment.center,
+                            children: [
+                              if (canCreate && widget.queue != null) ...[
+                                _FallbackGlassAction(
+                                  onPressed: createRequest,
+                                  arabic: widget.arabic,
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              Expanded(
+                                child: NativeGlassNavBar(
+                                  tabs: [
+                                    for (final key in tabs)
+                                      NativeGlassNavBarItem(
+                                        label: labels[key]!,
+                                        symbol: symbols[key]!,
+                                        selectedSymbol: '${symbols[key]!}.fill',
+                                      ),
                                   ],
-                                  Expanded(
-                                    child: NativeGlassNavBar(
-                                      tabs: [
-                                        for (final key in tabs)
-                                          NativeGlassNavBarItem(
-                                            label: labels[key]!,
-                                            symbol: symbols[key]!,
-                                            selectedSymbol:
-                                                '${symbols[key]!}.fill',
-                                          ),
-                                      ],
-                                      currentIndex: selected,
-                                      onTap: selectIndex,
-                                      tintColor:
-                                          Theme.of(context).brightness ==
-                                              Brightness.dark
-                                          ? const Color(0xffb5d6ff)
-                                          : blue,
-                                      fallback: ClipRRect(
-                                        borderRadius: BorderRadius.circular(40),
-                                        child: BackdropFilter(
-                                          filter: ImageFilter.blur(
-                                            sigmaX: 14,
-                                            sigmaY: 14,
-                                          ),
-                                          child: NavigationBar(
-                                            backgroundColor: Theme.of(context)
-                                                .colorScheme
-                                                .surface
-                                                .withValues(alpha: .35),
-                                            surfaceTintColor:
-                                                Colors.transparent,
-                                            elevation: 0,
-                                            selectedIndex: selected,
-                                            onDestinationSelected: selectIndex,
-                                            destinations: [
-                                              for (final key in tabs)
-                                                NavigationDestination(
-                                                  icon: Icon(icons[key]!.$1),
-                                                  selectedIcon: Icon(
-                                                    icons[key]!.$2,
-                                                  ),
-                                                  label: labels[key]!,
-                                                ),
-                                            ],
-                                          ),
-                                        ),
+                                  currentIndex: selected,
+                                  onTap: selectIndex,
+                                  tintColor:
+                                      Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? const Color(0xffb5d6ff)
+                                      : blue,
+                                  fallback: ClipRRect(
+                                    borderRadius: BorderRadius.circular(40),
+                                    child: BackdropFilter(
+                                      filter: ImageFilter.blur(
+                                        sigmaX: 14,
+                                        sigmaY: 14,
+                                      ),
+                                      child: NavigationBar(
+                                        backgroundColor: Theme.of(context)
+                                            .colorScheme
+                                            .surface
+                                            .withValues(alpha: .35),
+                                        surfaceTintColor: Colors.transparent,
+                                        elevation: 0,
+                                        selectedIndex: selected,
+                                        onDestinationSelected: selectIndex,
+                                        destinations: [
+                                          for (final key in tabs)
+                                            NavigationDestination(
+                                              icon: Icon(icons[key]!.$1),
+                                              selectedIcon: Icon(icons[key]!.$2),
+                                              label: labels[key]!,
+                                            ),
+                                        ],
                                       ),
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
-                            ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -457,132 +461,137 @@ class _OverviewState extends State<Overview> {
     final blue = palette.brightness == Brightness.dark
         ? const Color(0xff92baff)
         : const Color(0xff0759ea);
-    final fill = blue.withValues(alpha: .07);
     final stats = dashboard?['stats'] as Map?;
     final latest = dashboard?['latest'] as List?;
+
+    Widget statCell(String key, String label, IconData icon) => Expanded(
+      child: SizedBox(
+        height: 108,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 13, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 19, color: blue),
+                  const Spacer(),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      stats?[key]?.toString() ?? '—',
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.w600, height: 1),
+                    ),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    Widget statDivider() => Container(
+      width: 1,
+      height: 108,
+      color: palette.onSurface.withValues(alpha: .08),
+    );
+
     return RefreshIndicator(
       onRefresh: () => loadHome(force: true),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
         children: [
           if (hasStats) ...[
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(2, 8, 2, 4),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  t('ملخص الطلبات', 'Request overview'),
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Text(
+                    t('ملخص الطلبات', 'Request overview'),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Icon(
+                  Icons.space_dashboard_outlined,
+                  size: 20,
+                  color: blue.withValues(alpha: .8),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: palette.surface.withValues(alpha: .58),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: blue.withValues(alpha: .16)),
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          statCell(
+                            'waiting',
+                            t('بانتظار إجراء', 'Pending'),
+                            Icons.hourglass_top_rounded,
+                          ),
+                          statDivider(),
+                          statCell(
+                            'open',
+                            t('مفتوحة', 'Open'),
+                            Icons.folder_open_outlined,
+                          ),
+                        ],
+                      ),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: palette.onSurface.withValues(alpha: .08),
+                      ),
+                      Row(
+                        children: [
+                          statCell(
+                            'complete',
+                            t('مكتملة', 'Completed'),
+                            Icons.task_alt,
+                          ),
+                          statDivider(),
+                          statCell(
+                            'overdue',
+                            t('متأخرة', 'Overdue'),
+                            Icons.event_busy_outlined,
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: LayoutBuilder(
-                builder: (ctx, box) {
-                  const gap = 12.0;
-                  final size = (box.maxWidth - gap) / 2;
-                  return Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      for (final (key, label, icon) in [
-                        (
-                          'waiting',
-                          t('بانتظار إجراء', 'Pending'),
-                          Icons.hourglass_top_rounded,
-                        ),
-                        (
-                          'open',
-                          t('مفتوحة', 'Open'),
-                          Icons.folder_open_outlined,
-                        ),
-                        ('complete', t('مكتملة', 'Completed'), Icons.task_alt),
-                        (
-                          'overdue',
-                          t('متأخرة', 'Overdue'),
-                          Icons.event_busy_outlined,
-                        ),
-                      ])
-                        SizedBox(
-                          width: size,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(20),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                              child: Container(
-                                height: 112,
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: palette.surface.withValues(alpha: .48),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: blue.withValues(alpha: .16),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Container(
-                                          width: 32,
-                                          height: 32,
-                                          decoration: BoxDecoration(
-                                            color: blue.withValues(alpha: .09),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: Icon(
-                                            icon,
-                                            color: blue,
-                                            size: 18,
-                                          ),
-                                        ),
-                                        const Spacer(),
-                                        Directionality(
-                                          textDirection: TextDirection.ltr,
-                                          child: Text(
-                                            stats?[key]?.toString() ?? '—',
-                                            style: Theme.of(ctx)
-                                                .textTheme
-                                                .headlineSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                  height: 1,
-                                                ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(ctx).textTheme.bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
             if (issue.isNotEmpty)
-              TextButton(
-                onPressed: refreshHome,
-                child: Text(t('إعادة المحاولة', 'Retry')),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: refreshHome,
+                  child: Text(t('إعادة المحاولة', 'Retry')),
+                ),
               ),
           ],
           if (widget.queue != null)
@@ -613,33 +622,53 @@ class _OverviewState extends State<Overview> {
               ),
             ),
           if (latest != null) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 26),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
-                  child: Text(
-                    t('أحدث الطلبات', 'Recent requests'),
-                    style: Theme.of(context).textTheme.titleMedium,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t('أحدث الطلبات', 'Recent requests'),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        t('آخر الطلبات المضافة للمشروع', 'Latest project activity'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: palette.onSurface.withValues(alpha: .58),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (navigation.contains('requests'))
-                  TextButton(
+                  TextButton.icon(
                     style: TextButton.styleFrom(
-                      backgroundColor: fill,
                       foregroundColor: blue,
+                      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
                     ),
                     onPressed: () => select('requests'),
-                    child: Text(t('كل الطلبات', 'All requests')),
+                    icon: const Icon(Icons.arrow_outward_rounded, size: 16),
+                    label: Text(t('كل الطلبات', 'All requests')),
                   ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 12),
             RequestTable(
               items: latest,
               arabic: widget.arabic,
               open: (id) => openRequestDetail(context, widget.api, id),
             ),
-            if (latest.isEmpty) Text(t('لا توجد طلبات', 'No requests')),
+            if (latest.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: Text(t('لا توجد طلبات', 'No requests'))),
+              ),
           ],
         ],
       ),
@@ -671,8 +700,8 @@ class _FallbackGlassAction extends StatelessWidget {
             customBorder: const CircleBorder(),
             onTap: onPressed,
             child: const SizedBox(
-              width: 52,
-              height: 52,
+              width: 48,
+              height: 48,
               child: Icon(Icons.add_rounded, color: Color(0xff0759ea)),
             ),
           ),

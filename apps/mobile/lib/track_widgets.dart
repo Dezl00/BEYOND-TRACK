@@ -535,121 +535,128 @@ class RequestTable extends StatelessWidget {
     final color = Theme.of(context).colorScheme.onSurface;
     final scheme = Theme.of(context).colorScheme;
     final direction = arabic ? TextDirection.rtl : TextDirection.ltr;
-    Widget dataLine({
-      required Widget number,
-      required Widget date,
-      required Widget status,
-      required bool heading,
-    }) => Directionality(
+    Text columnLabel(String value) => Text(
+      value,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: color.withValues(alpha: .62),
+      ),
+    );
+
+    Widget requestRow(Map item) => Directionality(
       textDirection: direction,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: SizedBox(
-          height: heading ? 36 : 52,
-          child: Row(
-            children: [
-              Expanded(
-                flex: 12,
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: number,
-                ),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: scheme.surface.withValues(alpha: .55),
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => open(item['id']),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+              decoration: BoxDecoration(
+                border: Border.all(color: color.withValues(alpha: .08)),
+                borderRadius: BorderRadius.circular(16),
               ),
-              Expanded(flex: 10, child: Center(child: date)),
-              Expanded(
-                flex: 19,
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: status,
-                ),
-              ),
-              SizedBox(
-                width: 18,
-                child: heading
-                    ? null
-                    : Transform.flip(
-                        flipX: arabic,
-                        child: Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          size: 12,
-                          color: color.withValues(alpha: .52),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 12,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          item['number'].toString(),
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 10,
+                    child: Center(
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          displayDate(context, item['created_at']),
+                          maxLines: 1,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 19,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: StatusBadge(
+                        item['status'],
+                        arabic,
+                        compact: true,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 16,
+                    child: Transform.flip(
+                      flipX: arabic,
+                      child: Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 11,
+                        color: color.withValues(alpha: .48),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
-    Text heading(String value) => Text(
-      value,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(fontSize: 11, color: color.withValues(alpha: .62)),
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        decoration: BoxDecoration(
-          color: scheme.surface,
-          border: Border.all(color: color.withValues(alpha: .10)),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          children: [
-            Container(
-              color: color.withValues(alpha: .035),
-              child: dataLine(
-                heading: true,
-                number: heading(arabic ? 'رقم الطلب' : 'Request'),
-                date: heading(arabic ? 'التاريخ' : 'Date'),
-                status: heading(arabic ? 'الحالة' : 'Status'),
-              ),
-            ),
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0)
-                Divider(
-                  height: 1,
-                  thickness: .6,
-                  color: color.withValues(alpha: .09),
-                ),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () => open(items[i]['id']),
-                  child: dataLine(
-                    heading: false,
-                    number: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Text(
-                        items[i]['number'].toString(),
-                        maxLines: 1,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    date: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Text(
-                        displayDate(context, items[i]['created_at']),
-                        maxLines: 1,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                    status: StatusBadge(
-                      items[i]['status'],
-                      arabic,
-                      compact: true,
-                    ),
+
+    return Column(
+      children: [
+        Directionality(
+          textDirection: direction,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 7),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 12,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: columnLabel(arabic ? 'رقم الطلب' : 'Request'),
                   ),
                 ),
-              ),
-            ],
-          ],
+                Expanded(
+                  flex: 10,
+                  child: Center(child: columnLabel(arabic ? 'التاريخ' : 'Date')),
+                ),
+                Expanded(
+                  flex: 19,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: columnLabel(arabic ? 'الحالة' : 'Status'),
+                  ),
+                ),
+                const SizedBox(width: 16),
+              ],
+            ),
+          ),
         ),
-      ),
+        for (final item in items) requestRow(item),
+      ],
     );
   }
 }
