@@ -85,11 +85,24 @@ class StatusBadge extends StatelessWidget {
         ? labels[status!]
         : '—';
     final (bg, fg) = switch (status) {
-      5 || 6 || 11 => (0xffdef6e8, 0xff11613e),
-      7 || 8 || 14 => (0xffffe7e7, 0xff993438),
-      4 || 9 || 10 || 13 => (0xffffefcc, 0xff815715),
       0 => (0xffedf0f4, 0xff485364),
-      _ => (0xffe5efff, 0xff204eaa),
+      1 => (0xffe5efff, 0xff204eaa),
+      2 => (0xffeee8ff, 0xff6240a0),
+      3 => (0xffe2f4f2, 0xff17665e),
+      4 => (0xffffefcc, 0xff815715),
+      5 => (0xffdef6e8, 0xff11613e),
+      6 => (0xffd9f0df, 0xff245c32),
+      7 => (0xffffe7e7, 0xff993438),
+      8 => (0xffffe9df, 0xff9a4b24),
+      9 => (0xfffff0dc, 0xff89501a),
+      10 => (0xffffe8cf, 0xff885117),
+      11 => (0xffe1f3dc, 0xff376627),
+      12 => (0xffe5edff, 0xff3e54a0),
+      13 => (0xffffe7cf, 0xff8b4818),
+      14 => (0xfffce4f0, 0xff8a3c67),
+      15 => (0xffe8e6ff, 0xff51499a),
+      16 => (0xffdceff0, 0xff276166),
+      _ => (0xffedf0f4, 0xff485364),
     };
     return Tooltip(
       message: label,

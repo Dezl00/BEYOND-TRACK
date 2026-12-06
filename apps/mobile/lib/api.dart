@@ -258,6 +258,12 @@ class TrackApi {
         acceptedTypeGroups: [
           const XTypeGroup(
             label: 'PDF / Images',
+            uniformTypeIdentifiers: [
+              'com.adobe.pdf',
+              'public.png',
+              'public.jpeg',
+              'org.webmproject.webp',
+            ],
             mimeTypes: [
               'application/pdf',
               'image/png',

@@ -1,5 +1,7 @@
 import 'account_settings.dart';
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
+import 'package:native_glass_navbar/native_glass_navbar.dart';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'track_widgets.dart';
@@ -208,6 +210,22 @@ class _OverviewState extends State<Overview>
   @override
   Widget build(BuildContext context) {
     final tab = navKey(active);
+    final ios = Theme.of(context).platform == TargetPlatform.iOS;
+    final selected = tabs.indexOf(tab);
+    void selectIndex(int index) => select(tabs[index]);
+    const blue = Color(0xff0759ea);
+    const symbols = {
+      'home': 'house',
+      'requests': 'doc.text',
+      'sections': 'square.grid.2x2',
+      'account': 'person.crop.circle',
+    };
+    const icons = {
+      'home': (Icons.home_outlined, Icons.home),
+      'requests': (Icons.description_outlined, Icons.description),
+      'sections': (Icons.dashboard_outlined, Icons.dashboard),
+      'account': (Icons.person_outline, Icons.person),
+    };
     return PopScope(
       canPop: active == 'home',
       onPopInvokedWithResult: (popped, _) {
@@ -229,73 +247,125 @@ class _OverviewState extends State<Overview>
                     ? () => select('notifications')
                     : null,
               ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          child: Material(
-            color: const Color(0xff15171b),
-            borderRadius: BorderRadius.circular(26),
-            child: Padding(
-              padding: const EdgeInsets.all(5),
-              child: LayoutBuilder(
-                builder: (ctx, box) => Stack(
-                  children: [
-                    AnimatedPositionedDirectional(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      start: box.maxWidth * tabs.indexOf(tab) / tabs.length,
-                      top: 0,
-                      bottom: 0,
-                      width: box.maxWidth / tabs.length,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: trackBlue,
-                          borderRadius: BorderRadius.circular(21),
-                        ),
-                      ),
-                    ),
-                    NavigationBarTheme(
-                      data: NavigationBarThemeData(
-                        iconTheme: const WidgetStatePropertyAll(
-                          IconThemeData(color: Colors.white, size: 21),
-                        ),
-                        labelTextStyle: const WidgetStatePropertyAll(
-                          TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
+        extendBody: ios,
+        bottomNavigationBar: KeyedSubtree(
+          key: const ValueKey('primaryNavigation'),
+          child: ios
+              ? Center(
+                  heightFactor: 1,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: NativeGlassNavBar(
+                        tabs: [
+                          for (final key in tabs)
+                            NativeGlassNavBarItem(
+                              label: labels[key]!,
+                              symbol: symbols[key]!,
+                              selectedSymbol: '${symbols[key]!}.fill',
+                            ),
+                        ],
+                        currentIndex: selected,
+                        onTap: selectIndex,
+                        tintColor:
+                            Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xffb5d6ff)
+                            : blue,
+                        fallback: SafeArea(
+                          top: false,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(40),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                              child: NavigationBar(
+                                backgroundColor: Theme.of(
+                                  context,
+                                ).colorScheme.surface.withValues(alpha: 0.35),
+                                surfaceTintColor: Colors.transparent,
+                                elevation: 0,
+                                selectedIndex: selected,
+                                onDestinationSelected: selectIndex,
+                                destinations: [
+                                  for (final key in tabs)
+                                    NavigationDestination(
+                                      icon: Icon(icons[key]!.$1),
+                                      selectedIcon: Icon(icons[key]!.$2),
+                                      label: labels[key]!,
+                                    ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                      child: NavigationBar(
-                        backgroundColor: Colors.transparent,
-                        indicatorColor: Colors.transparent,
-
-                        elevation: 0,
-                        height: 54,
-                        selectedIndex: tabs.indexOf(tab),
-                        onDestinationSelected: (i) => select(tabs[i]),
-                        destinations: [
-                          for (final k in tabs)
-                            NavigationDestination(
-                              icon: Icon(
-                                {
-                                  'home': Icons.home_outlined,
-                                  'requests': Icons.receipt_long_outlined,
-                                  'sections': Icons.grid_view_rounded,
-                                  'account': Icons.person_outline,
-                                }[k],
+                    ),
+                  ),
+                )
+              : SafeArea(
+                  top: false,
+                  child: Center(
+                    heightFactor: 1,
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 540),
+                      margin: const EdgeInsets.fromLTRB(13, 4, 13, 8),
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: const Color(0xffd5dff1)),
+                        borderRadius: BorderRadius.circular(27),
+                      ),
+                      child: Row(
+                        children: [
+                          for (final key in tabs)
+                            Expanded(
+                              child: Semantics(
+                                selected: key == tab,
+                                button: true,
+                                child: Material(
+                                  color: key == tab ? blue : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: () => select(key),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 9,
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            icons[key]!.$1,
+                                            size: 24,
+                                            color: key == tab
+                                                ? Colors.white
+                                                : null,
+                                          ),
+                                          FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              labels[key]!,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w400,
+                                                color: key == tab
+                                                    ? Colors.white
+                                                    : null,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
-                              label: labels[k]!,
                             ),
                         ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ),
         ),
         floatingActionButton: active == 'requests' && canCreate
             ? FloatingActionButton(

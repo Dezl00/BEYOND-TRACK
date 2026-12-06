@@ -110,6 +110,11 @@ class _ImportBoqState extends State<ImportBoq> {
             acceptedTypeGroups: [
               const XTypeGroup(
                 label: 'Excel / CSV',
+                uniformTypeIdentifiers: [
+                  'public.comma-separated-values-text',
+                  'com.microsoft.excel.xls',
+                  'org.openxmlformats.spreadsheetml.sheet',
+                ],
                 mimeTypes: [
                   'text/csv',
                   'application/vnd.ms-excel',

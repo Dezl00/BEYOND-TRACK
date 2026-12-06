@@ -98,7 +98,21 @@ void main() {
     api:api, profile:{'name':'Employee One','permissions':[], 'navigation':[for(final k in allowed) {'key':k}]},
     arabic:false,queue:null,account:const Text('Profile'),
   ));
-  Finder tab(String label) => find.descendant(of:find.byType(NavigationBar), matching:find.text(label));
+  Finder tab(String label) => find.descendant(of:find.byKey(const ValueKey('primaryNavigation')), matching:find.text(label));
+  testWidgets('Arabic bottom tabs run right to left and open the account', (tester) async {
+    final api = FakeApi()..locale = 'ar';
+    await tester.pumpWidget(MaterialApp(home: Directionality(
+      textDirection: TextDirection.rtl,
+      child: Overview(api: api, profile: {'name': 'Employee', 'permissions': [], 'navigation': [{'key': 'settings'}]},
+        arabic: true, queue: null, account: const Text('Profile')),
+    )));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(tab('الرئيسية')).dx, greaterThan(tester.getCenter(tab('الحساب')).dx));
+    await tester.tap(tab('الحساب'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile'), findsOneWidget);
+    api.client.close();
+  });
   testWidgets('primary tabs retain project, search and cached data; only account hides its header', (tester) async {
     final api=FakeApi()..locale='en';
     await tester.pumpWidget(shell(api,['dashboard','requests','notifications','settings']));
@@ -139,7 +153,7 @@ void main() {
     api.delay!.complete();
     await tester.pumpAndSettle();
     expect(find.text('PO-21'),findsOneWidget);
-    expect(find.byType(NavigationBar),findsOneWidget);
+    expect(find.byKey(const ValueKey('primaryNavigation')),findsOneWidget);
     expect(api.paths,['/api/v1/pages/technical']);
     await tester.tap(tab('Account'));
     await tester.pumpAndSettle();
