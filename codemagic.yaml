@@ -17,10 +17,19 @@ workflows:
         script: xcode-project use-profiles
       - name: Build signed IPA
         script: |
+          set -eu
           flutter build ipa --release --build-number="$PROJECT_BUILD_NUMBER" \
             --export-options-plist="$HOME/export_options.plist"
+          ipa_dir="$CM_BUILD_DIR/apps/mobile/build/ios/ipa"
+          set -- "$ipa_dir"/*.ipa
+          if [ "$#" -ne 1 ] || [ ! -s "$1" ]; then
+            echo "Expected one signed IPA in $ipa_dir. Check the Flutter export and signing messages above." >&2
+            exit 1
+          fi
+          unzip -tq "$1"
+          echo "Ready to publish: $1"
     artifacts:
-      - apps/mobile/build/ios/ipa/*.ipa
+      - $CM_BUILD_DIR/apps/mobile/build/ios/ipa/*.ipa
     publishing:
       app_store_connect:
         auth: integration
