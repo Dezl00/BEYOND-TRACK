@@ -364,7 +364,6 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 				return viewController
 			}
 			actionTab.preferredPlacement = .pinned
-			actionTab.tintColor = config.tintColor
 			newTabs.append(actionTab)
 		}
 
