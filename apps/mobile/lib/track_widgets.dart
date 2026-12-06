@@ -236,73 +236,123 @@ class RequestTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.onSurface;
-    Widget cell(Widget child) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
-      child: child,
-    );
-    return Table(
-      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      columnWidths: const {
-        0: FlexColumnWidth(1.05),
-        1: FlexColumnWidth(.85),
-        2: FlexColumnWidth(1.5),
-      },
-      children: [
-        TableRow(
-          children: [
-            for (final title
-                in (arabic
-                    ? ['رقم الطلب', 'التاريخ', 'الحالة']
-                    : ['Request', 'Date', 'Status']))
-              cell(
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: color.withValues(alpha: .66),
-                  ),
+    final scheme = Theme.of(context).colorScheme;
+    final direction = arabic ? TextDirection.rtl : TextDirection.ltr;
+    Widget dataLine({
+      required Widget number,
+      required Widget date,
+      required Widget status,
+      required bool heading,
+    }) => Directionality(
+      textDirection: direction,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: SizedBox(
+          height: heading ? 36 : 52,
+          child: Row(
+            children: [
+              Expanded(
+                flex: 12,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: number,
                 ),
               ),
-          ],
-        ),
-        for (final item in items)
-          TableRow(
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              border: Border(
-                bottom: BorderSide(
-                  width: .6,
-                  color: color.withValues(alpha: .10),
+              Expanded(flex: 10, child: Center(child: date)),
+              Expanded(
+                flex: 19,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: status,
                 ),
+              ),
+              SizedBox(
+                width: 18,
+                child: heading
+                    ? null
+                    : Transform.flip(
+                        flipX: arabic,
+                        child: Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          size: 12,
+                          color: color.withValues(alpha: .52),
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    Text heading(String value) => Text(
+      value,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 11, color: color.withValues(alpha: .62)),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        decoration: BoxDecoration(
+          color: scheme.surface,
+          border: Border.all(color: color.withValues(alpha: .10)),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Column(
+          children: [
+            Container(
+              color: color.withValues(alpha: .035),
+              child: dataLine(
+                heading: true,
+                number: heading(arabic ? 'رقم الطلب' : 'Request'),
+                date: heading(arabic ? 'التاريخ' : 'Date'),
+                status: heading(arabic ? 'الحالة' : 'Status'),
               ),
             ),
-            children: [
-              for (final child in <Widget>[
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Text(
-                    item['number'].toString(),
-                    textAlign: TextAlign.start,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  thickness: .6,
+                  color: color.withValues(alpha: .09),
+                ),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => open(items[i]['id']),
+                  child: dataLine(
+                    heading: false,
+                    number: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        items[i]['number'].toString(),
+                        maxLines: 1,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    date: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        displayDate(context, items[i]['created_at']),
+                        maxLines: 1,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    status: StatusBadge(
+                      items[i]['status'],
+                      arabic,
+                      compact: true,
                     ),
                   ),
                 ),
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Text(
-                    displayDate(context, item['created_at']),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ),
-                StatusBadge(item['status'], arabic, compact: true),
-              ])
-                InkWell(onTap: () => open(item['id']), child: cell(child)),
+              ),
             ],
-          ),
-      ],
+          ],
+        ),
+      ),
     );
   }
 }
