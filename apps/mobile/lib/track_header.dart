@@ -257,6 +257,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
     this.onRequest,
     this.back,
     this.afterChange,
+    this.homeSummary,
     this.primary = false,
     this.selectable = true,
   });
@@ -264,102 +265,115 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
   final ValueChanged<String>? onRequest;
   final String title;
   final bool home, primary, selectable;
+  final Widget? homeSummary;
   final VoidCallback? back, afterChange, account, notifications;
   @override
-  Size get preferredSize => const Size.fromHeight(72);
+  Size get preferredSize =>
+      Size.fromHeight(72 + (homeSummary == null ? 0 : 252));
   @override
-  Widget build(BuildContext context) => AppBar(
-    toolbarHeight: 72,
-    automaticallyImplyLeading: false,
-    centerTitle: false,
-    leading: home
-        ? null
-        : BackButton(onPressed: back ?? () => Navigator.maybePop(context)),
-    title: home
-        ? Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Row(
-              children: [
-                if (notifications != null)
-                  Builder(
-                    builder: (anchor) => IconButton(
-                      tooltip: api.locale == 'ar'
-                          ? 'الإشعارات'
-                          : 'Notifications',
-                      onPressed: () async {
-                        final result = await anchoredPanel<String>(
-                          anchor,
-                          _NotificationMenu(api: api),
-                          width: 312,
-                        );
-                        if (!anchor.mounted || result == null) return;
-                        if (result == 'all') {
-                          notifications?.call();
-                        } else {
-                          onRequest?.call(result);
-                        }
-                      },
-                      icon: const Icon(Icons.notifications_none_rounded),
-                    ),
-                  )
-                else
-                  const SizedBox(width: 48),
-                Expanded(
-                  child: Center(
-                    child: selectable
-                        ? projectPicker()
-                        : const SizedBox.shrink(),
-                  ),
-                ),
-                Flexible(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: api.locale == 'ar' ? 'الحساب' : 'Account',
-                        onPressed: account,
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.white.withValues(alpha: .16),
-                          foregroundColor: Colors.white,
-                        ),
-                        icon: const Icon(Icons.person_rounded, size: 22),
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              api.locale == 'ar' ? 'أهلاً' : 'Hello',
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                            Text(
-                              title.trim().split(RegExp(r'\s+')).first,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+  Widget build(BuildContext context) {
+    Widget notificationButton() => notifications == null
+        ? const SizedBox(width: 40)
+        : Builder(
+            builder: (anchor) => IconButton(
+              tooltip: api.locale == 'ar' ? 'الإشعارات' : 'Notifications',
+              visualDensity: VisualDensity.compact,
+              onPressed: () async {
+                final result = await anchoredPanel<String>(
+                  anchor,
+                  _NotificationMenu(api: api),
+                  width: 312,
+                );
+                if (!anchor.mounted || result == null) return;
+                if (result == 'all') {
+                  notifications?.call();
+                } else {
+                  onRequest?.call(result);
+                }
+              },
+              icon: const Icon(Icons.notifications_none_rounded, size: 23),
             ),
-          )
-        : Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          );
+
+    Widget profileButton() => InkWell(
+      onTap: account,
+      borderRadius: BorderRadius.circular(24),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Directionality(
+          textDirection: api.locale == 'ar'
+              ? TextDirection.rtl
+              : TextDirection.ltr,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: Colors.white.withValues(alpha: .18),
+                child: const Icon(Icons.person_rounded, size: 21),
+              ),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 96),
+                child: Text(
+                  title.trim().split(RegExp(r'\s+')).first,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
-    actions: [if (!home && selectable) projectPicker()],
-  );
+        ),
+      ),
+    );
+
+    Widget projectControl() => Expanded(
+      child: Center(
+        child: selectable ? projectPicker() : const SizedBox.shrink(),
+      ),
+    );
+
+    return AppBar(
+      toolbarHeight: 72,
+      automaticallyImplyLeading: false,
+      centerTitle: false,
+      shape: homeSummary == null
+          ? null
+          : const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(36)),
+            ),
+      leading: home
+          ? null
+          : BackButton(onPressed: back ?? () => Navigator.maybePop(context)),
+      title: home
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Row(
+                textDirection: TextDirection.ltr,
+                children: api.locale == 'ar'
+                    ? [notificationButton(), projectControl(), profileButton()]
+                    : [profileButton(), projectControl(), notificationButton()],
+              ),
+            )
+          : Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+      actions: [if (!home && selectable) projectPicker()],
+      bottom: homeSummary == null
+          ? null
+          : PreferredSize(
+              preferredSize: const Size.fromHeight(252),
+              child: homeSummary!,
+            ),
+    );
+  }
 
   Widget projectPicker() => ValueListenableBuilder(
     valueListenable: api.project,

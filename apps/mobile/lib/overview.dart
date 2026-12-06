@@ -34,7 +34,6 @@ class _OverviewState extends State<Overview> {
   int intent = 0, generation = 0;
   Map<String, dynamic>? dashboard;
   String issue = '';
-  bool nativeGlassSupported = false;
   String get project => widget.api.project.value.id;
   Set<String> get navigation => (widget.profile['navigation'] as List)
       .map((n) => n['key'] as String)
@@ -61,19 +60,12 @@ class _OverviewState extends State<Overview> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadGlassSupport());
     dashboard = widget.api.snapshot(dashboardPath);
     widget.api.project.addListener(projectChanged);
     widget.api.changes.addListener(refreshHome);
     widget.queue?.addListener(queueChanged);
     refreshHome();
     warmRequests();
-  }
-
-  Future<void> _loadGlassSupport() async {
-    final supported = await LiquidGlassHelper.isLiquidGlassSupported();
-    if (mounted && nativeGlassSupported != supported)
-      setState(() => nativeGlassSupported = supported);
   }
 
   void warmRequests() {
@@ -245,6 +237,7 @@ class _OverviewState extends State<Overview> {
             : TrackHeader(
                 api: widget.api,
                 home: active == 'home',
+                homeSummary: active == 'home' && hasStats ? homeStats() : null,
                 primary: true,
                 title: active == 'home'
                     ? widget.profile['name']
@@ -272,17 +265,8 @@ class _OverviewState extends State<Overview> {
                               ? TextDirection.rtl
                               : TextDirection.ltr,
                           child: Row(
-                            crossAxisAlignment: nativeGlassSupported
-                                ? CrossAxisAlignment.start
-                                : CrossAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
-                              if (canCreate && widget.queue != null) ...[
-                                _FallbackGlassAction(
-                                  onPressed: createRequest,
-                                  arabic: widget.arabic,
-                                ),
-                                const SizedBox(width: 10),
-                              ],
                               Expanded(
                                 child: NativeGlassNavBar(
                                   tabs: [
@@ -295,37 +279,64 @@ class _OverviewState extends State<Overview> {
                                   ],
                                   currentIndex: selected,
                                   onTap: selectIndex,
+                                  actionButton:
+                                      canCreate && widget.queue != null
+                                      ? TabBarActionButton(
+                                          symbol: 'plus',
+                                          onTap: createRequest,
+                                        )
+                                      : null,
                                   tintColor:
                                       Theme.of(context).brightness ==
                                           Brightness.dark
                                       ? const Color(0xffb5d6ff)
                                       : blue,
-                                  fallback: ClipRRect(
-                                    borderRadius: BorderRadius.circular(40),
-                                    child: BackdropFilter(
-                                      filter: ImageFilter.blur(
-                                        sigmaX: 14,
-                                        sigmaY: 14,
-                                      ),
-                                      child: NavigationBar(
-                                        backgroundColor: Theme.of(context)
-                                            .colorScheme
-                                            .surface
-                                            .withValues(alpha: .35),
-                                        surfaceTintColor: Colors.transparent,
-                                        elevation: 0,
-                                        selectedIndex: selected,
-                                        onDestinationSelected: selectIndex,
-                                        destinations: [
-                                          for (final key in tabs)
-                                            NavigationDestination(
-                                              icon: Icon(icons[key]!.$1),
-                                              selectedIcon: Icon(icons[key]!.$2),
-                                              label: labels[key]!,
+                                  fallback: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      Expanded(
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            40,
+                                          ),
+                                          child: BackdropFilter(
+                                            filter: ImageFilter.blur(
+                                              sigmaX: 14,
+                                              sigmaY: 14,
                                             ),
-                                        ],
+                                            child: NavigationBar(
+                                              backgroundColor: Theme.of(context)
+                                                  .colorScheme
+                                                  .surface
+                                                  .withValues(alpha: .35),
+                                              surfaceTintColor:
+                                                  Colors.transparent,
+                                              elevation: 0,
+                                              selectedIndex: selected,
+                                              onDestinationSelected: selectIndex,
+                                              destinations: [
+                                                for (final key in tabs)
+                                                  NavigationDestination(
+                                                    icon: Icon(icons[key]!.$1),
+                                                    selectedIcon: Icon(
+                                                      icons[key]!.$2,
+                                                    ),
+                                                    label: labels[key]!,
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      if (canCreate && widget.queue != null) ...[
+                                        const SizedBox(width: 10),
+                                        _FallbackGlassAction(
+                                          onPressed: createRequest,
+                                          arabic: widget.arabic,
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
                               ),
@@ -456,135 +467,222 @@ class _OverviewState extends State<Overview> {
         : Offstage(offstage: true, child: child);
   }
 
-  Widget home() {
-    final palette = Theme.of(context).colorScheme;
-    final blue = palette.brightness == Brightness.dark
-        ? const Color(0xff92baff)
-        : const Color(0xff0759ea);
+  Widget homeStats() {
     final stats = dashboard?['stats'] as Map?;
-    final latest = dashboard?['latest'] as List?;
+    final white = Colors.white;
 
-    Widget statCell(String key, String label, IconData icon) => Expanded(
-      child: SizedBox(
-        height: 108,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 13, 16, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, size: 19, color: blue),
-                  const Spacer(),
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Text(
-                      stats?[key]?.toString() ?? '—',
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.w600, height: 1),
+    Widget statCard(String key, String label, IconData icon) => Expanded(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(17),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            height: 104,
+            padding: const EdgeInsetsDirectional.fromSTEB(13, 11, 13, 10),
+            decoration: BoxDecoration(
+              color: white.withValues(alpha: .13),
+              borderRadius: BorderRadius.circular(17),
+              border: Border.all(color: white.withValues(alpha: .28)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: white.withValues(alpha: .13),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(icon, size: 19, color: white),
                     ),
-                  ),
-                ],
-              ),
-              const Spacer(),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
+                    const Spacer(),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        stats?[key]?.toString() ?? '—',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 28,
+                          height: 1,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                const Spacer(),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: white.withValues(alpha: .94),
+                    fontSize: 12,
+                    height: 1.2,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
 
-    Widget statDivider() => Container(
-      width: 1,
-      height: 108,
-      color: palette.onSurface.withValues(alpha: .08),
+    return Directionality(
+      textDirection: widget.arabic ? TextDirection.rtl : TextDirection.ltr,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                statCard('open', t('مفتوحة', 'Open'), Icons.folder_open_outlined),
+                const SizedBox(width: 12),
+                statCard(
+                  'waiting',
+                  t('بانتظار إجراء', 'Pending'),
+                  Icons.hourglass_top_rounded,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                statCard('overdue', t('متأخرة', 'Overdue'), Icons.event_busy_outlined),
+                const SizedBox(width: 12),
+                statCard('complete', t('مكتملة', 'Completed'), Icons.task_alt_rounded),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget home() {
+    final palette = Theme.of(context).colorScheme;
+    final blue = palette.brightness == Brightness.dark
+        ? const Color(0xff92baff)
+        : const Color(0xff0759ea);
+    final latest = dashboard?['latest'] as List?;
+    final direction = widget.arabic ? TextDirection.rtl : TextDirection.ltr;
+    final borderColor = palette.onSurface.withValues(alpha: .09);
+
+    String requestDate(dynamic value) {
+      final parsed = DateTime.tryParse(value?.toString() ?? '');
+      if (parsed == null) return '—';
+      final date = parsed.toLocal();
+      return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day}';
+    }
+
+    Widget requestRow(Map item) => Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => openRequestDetail(context, widget.api, item['id']),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 58),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 10, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 12,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        item['number']?.toString() ?? '—',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: 'IBM Plex Sans',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  flex: 11,
+                  child: Center(
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        requestDate(item['created_at']),
+                        maxLines: 1,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                          fontFamily: 'IBM Plex Sans',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  flex: 22,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: StatusBadge(
+                      item['status'],
+                      widget.arabic,
+                      compact: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Transform.flip(
+                  flipX: widget.arabic,
+                  child: Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 11,
+                    color: palette.onSurface.withValues(alpha: .42),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Widget requestColumnLabel(String text, {bool centered = false}) => Expanded(
+      flex: centered ? 11 : 12,
+      child: Align(
+        alignment: centered
+            ? Alignment.center
+            : AlignmentDirectional.centerStart,
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: palette.onSurface.withValues(alpha: .62),
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
     );
 
     return RefreshIndicator(
       onRefresh: () => loadHome(force: true),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
-        children: [
-          if (hasStats) ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Text(
-                    t('ملخص الطلبات', 'Request overview'),
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                Icon(
-                  Icons.space_dashboard_outlined,
-                  size: 20,
-                  color: blue.withValues(alpha: .8),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: palette.surface.withValues(alpha: .58),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: blue.withValues(alpha: .16)),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          statCell(
-                            'waiting',
-                            t('بانتظار إجراء', 'Pending'),
-                            Icons.hourglass_top_rounded,
-                          ),
-                          statDivider(),
-                          statCell(
-                            'open',
-                            t('مفتوحة', 'Open'),
-                            Icons.folder_open_outlined,
-                          ),
-                        ],
-                      ),
-                      Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: palette.onSurface.withValues(alpha: .08),
-                      ),
-                      Row(
-                        children: [
-                          statCell(
-                            'complete',
-                            t('مكتملة', 'Completed'),
-                            Icons.task_alt,
-                          ),
-                          statDivider(),
-                          statCell(
-                            'overdue',
-                            t('متأخرة', 'Overdue'),
-                            Icons.event_busy_outlined,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+      child: Directionality(
+        textDirection: direction,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            MediaQuery.paddingOf(context).bottom + 104,
+          ),
+          children: [
             if (issue.isNotEmpty)
               Align(
                 alignment: AlignmentDirectional.centerEnd,
@@ -593,9 +691,8 @@ class _OverviewState extends State<Overview> {
                   child: Text(t('إعادة المحاولة', 'Retry')),
                 ),
               ),
-          ],
-          if (widget.queue != null)
-            FutureBuilder<List<Map<String, Object?>>>(
+            if (widget.queue != null)
+              FutureBuilder<List<Map<String, Object?>>>(
               future: widget.queue!.items(),
               builder: (ctx, state) => Column(
                 children: [
@@ -621,48 +718,104 @@ class _OverviewState extends State<Overview> {
                 ],
               ),
             ),
-          if (latest != null) ...[
-            const SizedBox(height: 26),
+            if (latest != null) ...[
+            const SizedBox(height: 28),
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        t('أحدث الطلبات', 'Recent requests'),
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        t('آخر الطلبات المضافة للمشروع', 'Latest project activity'),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: palette.onSurface.withValues(alpha: .58),
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    t('أحدث الطلبات', 'Recent requests'),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 if (navigation.contains('requests'))
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: blue,
-                      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+                  Material(
+                    color: blue.withValues(
+                      alpha: palette.brightness == Brightness.dark ? .2 : .07,
                     ),
-                    onPressed: () => select('requests'),
-                    icon: const Icon(Icons.arrow_outward_rounded, size: 16),
-                    label: Text(t('كل الطلبات', 'All requests')),
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => select('requests'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 9,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.tune_rounded, size: 16, color: blue),
+                            const SizedBox(width: 6),
+                            Text(
+                              t('كل الطلبات', 'All requests'),
+                              style: TextStyle(
+                                color: blue,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
               ],
             ),
-            const SizedBox(height: 12),
-            RequestTable(
-              items: latest,
-              arabic: widget.arabic,
-              open: (id) => openRequestDetail(context, widget.api, id),
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border.all(color: borderColor),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  Container(
+                    color: palette.onSurface.withValues(alpha: .035),
+                    padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 10, 12),
+                    child: Row(
+                      children: [
+                        requestColumnLabel(t('رقم الطلب', 'Request')),
+                        requestColumnLabel(t('التاريخ', 'Date'), centered: true),
+                        Expanded(
+                          flex: 22,
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              t('الحالة', 'Status'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                color: palette.onSurface.withValues(alpha: .62),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        const SizedBox(width: 11),
+                      ],
+                    ),
+                  ),
+                  for (var i = 0; i < latest.length; i++) ...[
+                    requestRow(latest[i] as Map),
+                    if (i < latest.length - 1)
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        indent: 12,
+                        endIndent: 12,
+                        color: borderColor,
+                      ),
+                  ],
+                ],
+              ),
             ),
             if (latest.isEmpty)
               Padding(
@@ -670,7 +823,8 @@ class _OverviewState extends State<Overview> {
                 child: Center(child: Text(t('لا توجد طلبات', 'No requests'))),
               ),
           ],
-        ],
+          ],
+        ),
       ),
     );
   }
