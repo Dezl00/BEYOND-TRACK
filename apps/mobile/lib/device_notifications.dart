@@ -25,7 +25,11 @@ class DeviceNotifications {
     try {
       if (await api.storage.read(key: 'promptedForPush') == '1') return;
       if (Firebase.apps.isEmpty) await Firebase.initializeApp();
-      await FirebaseMessaging.instance.requestPermission();
+      await FirebaseMessaging.instance.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
       await api.storage.write(key: 'promptedForPush', value: '1');
     } catch (_) {
       // Retry on a later launch if platform initialization failed.
@@ -43,7 +47,11 @@ class DeviceNotifications {
     final messaging = FirebaseMessaging.instance;
     if (enabled) {
       final permission = requestPermission
-          ? await messaging.requestPermission()
+          ? await messaging.requestPermission(
+              alert: true,
+              badge: true,
+              sound: true,
+            )
           : await messaging.getNotificationSettings();
       if (permission.authorizationStatus != AuthorizationStatus.authorized)
         throw NotificationPermissionDenied();

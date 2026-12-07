@@ -10,6 +10,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'device_notifications.dart';
 import 'overview.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -134,13 +135,23 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     try {
       if (Firebase.apps.isEmpty) await Firebase.initializeApp();
       if (!mounted) return;
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        await FirebaseMessaging.instance
+            .setForegroundNotificationPresentationOptions(
+          alert: false,
+          badge: false,
+          sound: true,
+        );
+      }
       foregroundMessage = FirebaseMessaging.onMessage.listen((message) {
         if (locked || profile == null || !pushEnabled) return;
         final title = message.notification?.title;
         if (title == null) return;
-        const MethodChannel(
-          'online.beyondtrack.app/device',
-        ).invokeMethod<void>('foregroundTone');
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          const MethodChannel(
+            'online.beyondtrack.app/device',
+          ).invokeMethod<void>('foregroundTone');
+        }
         final target = toastContext;
         if (target != null)
           TrackToast.info(

@@ -1,12 +1,9 @@
-import AudioToolbox
 import Flutter
 import LocalAuthentication
 import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-  private var notificationTone: SystemSoundID = 0
-
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let channel = FlutterMethodChannel(name: "online.beyondtrack.app/device",
@@ -41,15 +38,6 @@ import UIKit
             url.scheme == "https", url.host == "res.cloudinary.com"
       else { fail("Invalid attachment URL"); return }
       open(url)
-    case "foregroundTone":
-      if notificationTone == 0,
-         let url = Bundle.main.url(forResource: "track_notification", withExtension: "wav") {
-        AudioServicesCreateSystemSoundID(url as CFURL, &notificationTone)
-      }
-      if notificationTone != 0 {
-        AudioServicesPlaySystemSound(notificationTone)
-      }
-      result(nil)
     case "printDocument":
       guard let text = args["text"] as? String else { fail("Missing document"); return }
       let printer = UIPrintInteractionController.shared
