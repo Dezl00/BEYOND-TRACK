@@ -124,7 +124,6 @@ class _ResourceEditorState extends State<ResourceEditor> {
       isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: trackSurface(context),
-      surfaceTintColor: Colors.transparent,
       builder: (_) => ResourceLookup(
         api: widget.api,
         resource: resource,

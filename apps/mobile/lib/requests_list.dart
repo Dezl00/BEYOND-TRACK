@@ -11,6 +11,11 @@ DateTime _riyadhToday() {
   return DateTime(now.year, now.month, now.day);
 }
 
+String _dateOnly(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
+
 class RequestsList extends StatefulWidget {
   const RequestsList({
     super.key,
@@ -116,11 +121,6 @@ class _RequestsListState extends State<RequestsList> {
       if (mounted && version == generation) setState(() => busy = false);
     }
   }
-
-  String _dateOnly(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
 
   Future<void> chooseDateFilter() async {
     final result = await showModalBottomSheet<_DateFilter>(
