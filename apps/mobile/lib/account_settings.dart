@@ -11,10 +11,12 @@ class AccountSettings extends StatefulWidget {
     required this.section,
     required this.title,
     required this.owner,
+    this.deviceSwitch,
   });
   final TrackApi api;
   final String section, title;
   final bool owner;
+  final Widget? deviceSwitch;
   @override
   State<AccountSettings> createState() => _AccountSettingsState();
 }
@@ -130,6 +132,7 @@ class _AccountSettingsState extends State<AccountSettings> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (widget.deviceSwitch != null) widget.deviceSwitch!,
         if (error.isNotEmpty)
           Align(
             alignment: AlignmentDirectional.centerEnd,
@@ -184,13 +187,19 @@ class _AccountSettingsState extends State<AccountSettings> {
                         child: Text(t('إنهاء', 'Revoke')),
                         onPressed: busy
                             ? null
-                            : () => run(() async {
-                                await widget.api.call('/api/commands', {
-                                  'command': 'revoke-session',
-                                  'data': {'id': s['id']},
-                                });
-                                sessions.remove(s);
-                              }, successMessage: t('تم إنهاء الجلسة', 'Session revoked')),
+                            : () => run(
+                                () async {
+                                  await widget.api.call('/api/commands', {
+                                    'command': 'revoke-session',
+                                    'data': {'id': s['id']},
+                                  });
+                                  sessions.remove(s);
+                                },
+                                successMessage: t(
+                                  'تم إنهاء الجلسة',
+                                  'Session revoked',
+                                ),
+                              ),
                       ),
               ),
             if (next != null)
@@ -241,6 +250,106 @@ class _AccountSettingsState extends State<AccountSettings> {
           ),
         ],
       ],
+    ),
+  );
+}
+
+class ProfileSettings extends StatefulWidget {
+  const ProfileSettings({super.key, required this.api, required this.profile});
+  final TrackApi api;
+  final Map profile;
+  @override
+  State<ProfileSettings> createState() => _ProfileSettingsState();
+}
+
+class _ProfileSettingsState extends State<ProfileSettings> {
+  late String name = widget.profile['name'],
+      username = widget.profile['username'];
+  bool editing = false, saving = false;
+  String t(String ar, String en) => widget.api.locale == 'ar' ? ar : en;
+  final form = GlobalKey<FormState>();
+  Future<void> save() async {
+    if (!form.currentState!.validate() || saving) return;
+    setState(() => saving = true);
+    try {
+      final saved = await widget.api.call('/api/commands', {
+        'command': 'self-profile',
+        'data': {'name': name, 'username': username},
+      });
+      if (mounted) Navigator.pop(context, saved);
+    } catch (e) {
+      if (mounted) TrackToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(t('إعدادات الحساب', 'Account settings')),
+      actions: [
+        if (widget.profile['force_password_change'] != true)
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            onPressed: saving
+                ? null
+                : editing
+                ? save
+                : () => setState(() => editing = true),
+            child: Text(editing ? t('حفظ', 'Save') : t('تعديل', 'Edit')),
+          ),
+      ],
+    ),
+    body: Form(
+      key: form,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          for (final field in [
+            ('name', t('الاسم', 'Name')),
+            ('username', t('اسم المستخدم', 'Username')),
+            ('job_title', t('المسمى الوظيفي', 'Job title')),
+            ('email', t('البريد الإلكتروني', 'Email')),
+            ('phone', t('رقم الهاتف', 'Phone')),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: TextFormField(
+                initialValue: widget.profile[field.$1]?.toString() ?? '—',
+                readOnly:
+                    !editing ||
+                    saving ||
+                    !['name', 'username'].contains(field.$1),
+                decoration: InputDecoration(
+                  labelText: field.$2,
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
+                ),
+                validator: (v) {
+                  if (field.$1 == 'username' &&
+                      !RegExp(
+                        r'^[A-Za-z0-9._-]{3,80}$',
+                      ).hasMatch(v?.trim() ?? ''))
+                    return t(
+                      'استخدم 3 إلى 80 حرفًا لاتينيًا أو رقمًا أو . _ -',
+                      'Use 3–80 letters, digits, or . _ -',
+                    );
+                  if (field.$1 == 'name' &&
+                      ((v ?? '').trim().isEmpty || v!.trim().length > 150))
+                    return t(
+                      'أدخل اسمًا من 1 إلى 150 حرفًا',
+                      'Enter a name of 1–150 characters',
+                    );
+                  return null;
+                },
+                onChanged: (v) {
+                  if (field.$1 == 'name') name = v;
+                  if (field.$1 == 'username') username = v;
+                },
+              ),
+            ),
+        ],
+      ),
     ),
   );
 }

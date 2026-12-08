@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:beyond_track/api.dart';
 import 'package:beyond_track/track_widgets.dart';
+import 'package:beyond_track/requests_list.dart';
+import 'package:beyond_track/account_settings.dart';
 import 'package:beyond_track/page_cache.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:beyond_track/sections.dart';
@@ -26,6 +28,7 @@ class FakeApi extends TrackApi {
   final cache = MemoryCache();
   Completer<void>? delay;
   final paths = <String>[];
+  final recent = <Map<String,dynamic>>[];
   @override
   Future<Map<String, dynamic>> call(
     String path, [
@@ -50,7 +53,7 @@ class FakeApi extends TrackApi {
       };
     }
     if (path.startsWith('/api/v1/pages/dashboard'))
-      return {'stats': {}, 'latest': []};
+      return {'stats': {}, 'latest': recent};
     if (path.startsWith('/api/v1/pages/requests'))
       return {'items': [], 'next': null};
     if (path.startsWith('/api/v1/pages/reports')) {
@@ -119,10 +122,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Employee'),findsOneWidget);
     final bell = find.byIcon(Icons.notifications_none_rounded);
-    expect(tester.getCenter(bell).dx,lessThan(tester.getCenter(find.byIcon(Icons.person_rounded)).dx));
+    expect(tester.getCenter(bell).dx,greaterThan(tester.getCenter(find.descendant(of:find.byType(TrackHeader),matching:find.byIcon(Icons.person_outline))).dx));
     await tester.tap(find.text('All projects'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('North'));
+    await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
     await tester.tap(tab('Requests'));
     await tester.pumpAndSettle();
@@ -144,17 +148,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(tab('Requests'),findsNothing);
     expect(find.text('Request statistics'),findsNothing);
+    await tester.tap(tab('Sections')); await tester.pumpAndSettle();
     expect(find.text('Technical Office'),findsOneWidget);
     api.delay=Completer<void>();
     await tester.tap(find.text('Technical Office'));
     await tester.pump();
-    expect(find.text('Hello'),findsOneWidget);
-    expect(find.byType(CircularProgressIndicator),findsNothing);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(SectionPage), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     api.delay!.complete();
     await tester.pumpAndSettle();
     expect(find.text('PO-21'),findsOneWidget);
-    expect(find.byKey(const ValueKey('primaryNavigation')),findsOneWidget);
     expect(api.paths,['/api/v1/pages/technical']);
+    await tester.pageBack(); await tester.pumpAndSettle();
     await tester.tap(tab('Account'));
     await tester.pumpAndSettle();
     expect(find.text('Profile'),findsOneWidget);
@@ -266,15 +272,45 @@ void main() {
           arabic:ar,queue:null,account:const SizedBox())));
       await tester.pumpAndSettle();
       final bell=tester.getCenter(find.byIcon(Icons.notifications_none_rounded)).dx;
-      final account=tester.getCenter(find.byIcon(Icons.person_rounded)).dx;
-      expect(bell<account,!ar);
-      final buttons=find.byType(FilledButton);
-      expect(buttons,findsNWidgets(3));
-      expect(tester.getTopLeft(buttons.first).dy,tester.getTopLeft(buttons.last).dy);
-      expect(tester.takeException(),isNull);
+      final account=tester.getCenter(find.descendant(of:find.byType(TrackHeader),matching:find.byIcon(Icons.person_outline))).dx;
+      expect(bell<account,ar);
+      expect(find.text(ar?'أهلا':'Hello'),findsOneWidget);
+      expect(find.text(ar?'مفتوحة':'Open'),findsOneWidget);
       api.client.close();
     });
   }
+  testWidgets('home shows five aligned recent requests including mixed statuses', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 1100);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = FakeApi()..locale = 'en';
+    addTearDown(api.client.close);
+    api.recent.addAll([for(var i=0; i<6; i++) {'id':'q$i','number':'PO-$i','created_at':'2026-12-01','status':i==0?16:i}]);
+    await tester.pumpWidget(shell(api, ['dashboard','requests']));
+    await tester.pumpAndSettle();
+    expect(find.byType(RequestListRow),findsNWidgets(5));
+    expect(find.text('PO-5'),findsNothing);
+    final badges = find.descendant(of:find.byType(RequestListRow),matching:find.byType(StatusBadge));
+    final first = tester.getRect(badges.first);
+    for(var i=1; i<5; i++) {
+      final rect = tester.getRect(badges.at(i));
+      expect(rect.left,first.left);
+      expect(rect.width,first.width);
+    }
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('profile edit unlocks only name and username', (tester) async {
+    final api = FakeApi()..locale = 'en';
+    addTearDown(api.client.close);
+    await tester.pumpWidget(MaterialApp(home:ProfileSettings(api:api,profile:const {
+      'name':'Employee','username':'employee','job_title':'Engineer','email':'employee@example.com','phone':'+966555'
+    })));
+    final fields = find.byType(TextField);
+    expect(tester.widgetList<TextField>(fields).every((f)=>f.readOnly),isTrue);
+    await tester.tap(find.text('Edit')); await tester.pump();
+    expect(tester.widgetList<TextField>(fields).map((f)=>f.readOnly),[false,false,true,true,true]);
+  });
   test('quantity formatting preserves fractional precision',(){
     expect(quantityText('6.000'),'6');
     expect(quantityText('0.015'),'0.015');

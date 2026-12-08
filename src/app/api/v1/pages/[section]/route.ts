@@ -63,7 +63,11 @@ export async function GET(
         ...modules.flatMap((m) => actionsForModule(m).map((a) => m + "." + a)),
         ...specialPermissions,
       ];
+      const phone = await one<{ phone: string | null }>(
+        sql`SELECT whatsapp_country_code || whatsapp_number AS phone FROM users WHERE id=${id}`,
+      );
       return json({
+        phone: phone?.phone ?? null,
         id,
         username,
         name,

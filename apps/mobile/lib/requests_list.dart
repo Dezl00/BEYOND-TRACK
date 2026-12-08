@@ -230,7 +230,8 @@ class _RequestsListState extends State<RequestsList> {
           },
         ),
         const SizedBox(height: 16),
-        for (final item in rows) requestRow(context, item),
+        for (final item in rows)
+          RequestListRow(item: item, arabic: widget.arabic, open: widget.open),
         if (!busy && error.isNotEmpty)
           TextButton(
             onPressed: () => load(reset: rows.isEmpty),
@@ -246,8 +247,20 @@ class _RequestsListState extends State<RequestsList> {
       ],
     ),
   );
+}
 
-  Widget requestRow(BuildContext context, Map item) {
+class RequestListRow extends StatelessWidget {
+  const RequestListRow({
+    super.key,
+    required this.item,
+    required this.arabic,
+    required this.open,
+  });
+  final Map item;
+  final bool arabic;
+  final ValueChanged<String> open;
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final narrow = MediaQuery.sizeOf(context).width < 370;
     final arrow = Directionality.of(context) == TextDirection.rtl
@@ -259,11 +272,14 @@ class _RequestsListState extends State<RequestsList> {
         color: trackSurface(context),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
-          side: BorderSide(color: scheme.outlineVariant, width: .8),
+          side: BorderSide(
+            color: scheme.onSurface.withValues(alpha: .14),
+            width: .6,
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => widget.open(item['id']),
+          onTap: () => open(item['id']),
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 8, 10),
             child: Row(
@@ -299,36 +315,28 @@ class _RequestsListState extends State<RequestsList> {
                 ),
                 const SizedBox(width: 7),
                 SizedBox(
-                  width: narrow ? 58 : 68,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        t('التاريخ', 'Date'),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        displayDate(context, item['created_at']),
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 10, height: 1.15),
-                      ),
-                    ],
+                  width: narrow ? 65 : 76,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      displayDate(context, item['created_at']),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 7),
-                SizedBox(
-                  width: narrow ? 102 : 116,
-                  child: StatusBadge(
-                    item['status'] is int ? item['status'] as int : null,
-                    widget.arabic,
-                    compact: true,
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * .35,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: StatusBadge(
+                      item['status'],
+                      arabic,
+                      compact: true,
+                      uniform: true,
+                    ),
                   ),
                 ),
                 Icon(arrow, size: 19, color: scheme.onSurfaceVariant),
@@ -418,7 +426,10 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                   children: [
                     Expanded(
                       child: Text(
-                        t('فلترة الطلبات حسب التاريخ', 'Filter requests by date'),
+                        t(
+                          'فلترة الطلبات حسب التاريخ',
+                          'Filter requests by date',
+                        ),
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
@@ -475,10 +486,11 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                             borderRadius: BorderRadius.circular(13),
                           ),
                         ),
-                        onPressed: () => Navigator.pop(
-                          context,
-                          (preset: 'all', from: null, to: null),
-                        ),
+                        onPressed: () => Navigator.pop(context, (
+                          preset: 'all',
+                          from: null,
+                          to: null,
+                        )),
                         child: Text(t('إعادة ضبط', 'Reset')),
                       ),
                     ),
@@ -508,10 +520,11 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                             'custom' => (from: from, to: to),
                             _ => (from: null, to: null),
                           };
-                          Navigator.pop(
-                            context,
-                            (preset: preset, from: range.from, to: range.to),
-                          );
+                          Navigator.pop(context, (
+                            preset: preset,
+                            from: range.from,
+                            to: range.to,
+                          ));
                         },
                         child: Text(t('تطبيق', 'Apply')),
                       ),
@@ -564,7 +577,9 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                   color: selected ? scheme.primary : scheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: Text(title, style: const TextStyle(fontSize: 13))),
+                Expanded(
+                  child: Text(title, style: const TextStyle(fontSize: 13)),
+                ),
               ],
             ),
           ),

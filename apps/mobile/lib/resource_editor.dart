@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'track_header.dart';
@@ -376,6 +377,39 @@ class _ResourceLookupState extends State<ResourceLookup> {
   String? next;
   bool busy = false;
   int epoch = 0;
+  Timer? debounce;
+  final known = <String, Map>{};
+  bool get materialSheet =>
+      widget.resource == 'materials' && widget.onPick == null;
+  @override
+  void dispose() {
+    debounce?.cancel();
+    super.dispose();
+  }
+
+  void searchMaterials(String text) {
+    final query = text.trim().toLowerCase();
+    debounce?.cancel();
+    epoch++;
+    setState(() {
+      q = text.trim();
+      next = null;
+      busy = true;
+      error = '';
+      rows
+        ..clear()
+        ..addAll(
+          known.values.where(
+            (r) => [
+              r['name'],
+              r['code'],
+            ].any((v) => v?.toString().toLowerCase().contains(query) == true),
+          ),
+        );
+    });
+    debounce = Timer(const Duration(milliseconds: 120), load);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -388,7 +422,7 @@ class _ResourceLookupState extends State<ResourceLookup> {
       busy = true;
       error = '';
       if (!more) {
-        rows.clear();
+        if (!materialSheet) rows.clear();
         next = null;
       }
     });
@@ -411,7 +445,13 @@ class _ResourceLookupState extends State<ResourceLookup> {
       );
       if (mounted && current == epoch)
         setState(() {
-          rows.addAll((res['items'] as List).cast<Map>());
+          final fresh = (res['items'] as List).cast<Map>();
+          if (!more) rows.clear();
+          rows.addAll(fresh);
+          if (materialSheet)
+            for (final r in fresh) {
+              known[r['id'] as String] = r;
+            }
           next = res['next'];
         });
     } catch (e) {
@@ -425,39 +465,135 @@ class _ResourceLookupState extends State<ResourceLookup> {
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: FractionallySizedBox(
-      heightFactor: .7,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          LiveSearch(
-            initialQuery: q,
-            label: widget.title,
-            changed: (v) {
-              q = v;
-              load();
-            },
+  Widget build(BuildContext context) => materialSheet
+      ? materialPicker(context)
+      : SafeArea(
+          child: FractionallySizedBox(
+            heightFactor: .7,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                LiveSearch(
+                  initialQuery: q,
+                  label: widget.title,
+                  changed: (v) {
+                    q = v;
+                    load();
+                  },
+                ),
+                for (final r in rows)
+                  ListTile(
+                    title: Text(r['name']),
+                    onTap: () => widget.onPick == null
+                        ? Navigator.pop(context, r)
+                        : widget.onPick!(r),
+                  ),
+                if (error.isNotEmpty)
+                  TextButton(
+                    onPressed: () => load(more: rows.isNotEmpty),
+                    child: Text(
+                      widget.api.locale == 'ar' ? 'إعادة المحاولة' : 'Retry',
+                    ),
+                  ),
+                if (next != null && !busy)
+                  TextButton(
+                    onPressed: () => load(more: true),
+                    child: Text(widget.api.locale == 'ar' ? 'المزيد' : 'More'),
+                  ),
+              ],
+            ),
           ),
-          for (final r in rows)
-            ListTile(
-              title: Text(r['name']),
-              onTap: () => widget.onPick == null
-                  ? Navigator.pop(context, r)
-                  : widget.onPick!(r),
-            ),
-          if (error.isNotEmpty)
-            TextButton(
-              onPressed: () => load(more: rows.isNotEmpty),
-              child: Text(widget.api.locale == 'ar' ? 'إعادة المحاولة' : 'Retry'),
-            ),
-          if (next != null && !busy)
-            TextButton(
-              onPressed: () => load(more: true),
-              child: Text(widget.api.locale == 'ar' ? 'المزيد' : 'More'),
-            ),
-        ],
+        );
+  Widget materialPicker(BuildContext context) {
+    final ar = widget.api.locale == 'ar',
+        scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: FractionallySizedBox(
+          heightFactor: .78,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    const CloseButton(),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                  onChanged: searchMaterials,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: ar ? 'البحث عن مادة' : 'Search materials',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (busy) const LinearProgressIndicator(minHeight: 2),
+              Expanded(
+                child: ListView.builder(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: rows.length + 1,
+                  itemBuilder: (context, i) {
+                    if (i == rows.length) {
+                      if (error.isNotEmpty || next != null && !busy)
+                        return TextButton(
+                          onPressed: () => load(more: next != null),
+                          child: Text(
+                            error.isNotEmpty
+                                ? (ar ? 'إعادة المحاولة' : 'Retry')
+                                : (ar ? 'المزيد' : 'More'),
+                          ),
+                        );
+                      if (rows.isEmpty && !busy)
+                        return Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Center(
+                            child: Text(
+                              ar
+                                  ? 'لا توجد مواد مطابقة'
+                                  : 'No matching materials',
+                            ),
+                          ),
+                        );
+                      return const SizedBox.shrink();
+                    }
+                    final r = rows[i];
+                    return ListTile(
+                      leading: Icon(
+                        Icons.inventory_2_outlined,
+                        color: scheme.primary,
+                      ),
+                      title: Text(r['name']),
+                      subtitle: r['code'] == null
+                          ? null
+                          : Text(r['code'].toString()),
+                      trailing: const Icon(Icons.add_circle_outline),
+                      onTap: () => Navigator.pop(context, r),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

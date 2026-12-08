@@ -11,11 +11,41 @@ class SubmissionQueue extends ChangeNotifier {
   final String user, session;
   late final Future<Database> db = openDatabase(
     'track-submissions.db',
-    version: 1,
-    onCreate: (db, _) => db.execute(
-      'CREATE TABLE queue(id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload TEXT NOT NULL, issue TEXT)',
-    ),
+    version: 2,
+    onCreate: (db, _) async {
+      await db.execute(
+        'CREATE TABLE queue(id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload TEXT NOT NULL, issue TEXT)',
+      );
+      await db.execute(_draftTable);
+    },
+    onUpgrade: (db, from, _) async {
+      if (from < 2) await db.execute(_draftTable);
+    },
   );
+  static const _draftTable =
+      'CREATE TABLE drafts(owner TEXT PRIMARY KEY, payload TEXT NOT NULL)';
+  Future<Map<String, dynamic>?> draft() async {
+    final rows = await (await db).query(
+      'drafts',
+      where: 'owner=?',
+      whereArgs: [user],
+    );
+    return rows.isEmpty
+        ? null
+        : jsonDecode(rows.single['payload'] as String) as Map<String, dynamic>;
+  }
+
+  Future<void> saveDraft(Map<String, dynamic> data) async {
+    await (await db).insert('drafts', {
+      'owner': user,
+      'payload': jsonEncode(data),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> discardDraft() async {
+    await (await db).delete('drafts', where: 'owner=?', whereArgs: [user]);
+  }
+
   bool active = true, running = false;
   Future<void> submit(Map<String, dynamic> fields) async {
     final bytes = List.generate(16, (_) => Random.secure().nextInt(256));
@@ -24,10 +54,13 @@ class SubmissionQueue extends ChangeNotifier {
     final hex = bytes.map((n) => n.toRadixString(16).padLeft(2, '0')).join();
     final id =
         '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
-    await (await db).insert('queue', {
-      'id': id,
-      'owner': user,
-      'payload': jsonEncode({...fields, 'submit': true, 'submissionId': id}),
+    await (await db).transaction((tx) async {
+      await tx.insert('queue', {
+        'id': id,
+        'owner': user,
+        'payload': jsonEncode({...fields, 'submit': true, 'submissionId': id}),
+      });
+      await tx.delete('drafts', where: 'owner=?', whereArgs: [user]);
     });
     notifyListeners();
     unawaited(flush());

@@ -1,8 +1,8 @@
+import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'sections.dart';
 import 'track_widgets.dart';
 import 'page_motion.dart';
 import 'account_settings.dart';
-import 'track_header.dart';
 import 'theme_reveal.dart';
 import 'submissions.dart';
 import 'dart:async';
@@ -64,19 +64,17 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       final enabled = await api.storage.read(key: 'notify:$user') != '0';
       if (!mounted || session != api.session) return;
       final authorized = enabled && await devicePush.authorized();
-      final soundEnabled = !authorized ||
+      final soundEnabled =
+          !authorized ||
           defaultTargetPlatform != TargetPlatform.iOS ||
           await devicePush.soundEnabled();
       if (authorized)
         await devicePush.update(user, true, requestPermission: false);
       if (mounted && session == api.session) {
         setState(() {
-          pushEnabled = authorized;
+          confirmedPush = pushEnabled = authorized;
         });
-        if (enabled &&
-            authorized &&
-            !soundEnabled &&
-            !pushSoundWarningShown) {
+        if (enabled && authorized && !soundEnabled && !pushSoundWarningShown) {
           pushSoundWarningShown = true;
           final target = toastContext;
           if (target != null) {
@@ -104,18 +102,34 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> togglePush(bool value) async {
-    if (pushBusy || profile == null) return;
-    final session = api.session;
-    setState(() {
-      pushBusy = true;
+  Future<void> pushWrites = Future.value();
+  int pushIntent = 0;
+  bool? confirmedPush;
+  Future<void> togglePush(bool value) {
+    final user = profile?['id'], session = api.session;
+    if (pushBusy || user == null) return Future.value();
+    final intent = ++pushIntent;
+    confirmedPush ??= pushEnabled;
+    setState(() => pushEnabled = value);
+    pushWrites = pushWrites.then((_) async {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || session != api.session || intent != pushIntent) return;
+      await persistPush(user, session, value, intent);
     });
+    return pushWrites;
+  }
+
+  Future<void> persistPush(
+    String user,
+    String? session,
+    bool value,
+    int intent,
+  ) async {
     try {
-      await devicePush.update(profile!['id'], value);
-      if (mounted && session == api.session)
-        setState(() => pushEnabled = value);
+      await devicePush.update(user, value);
+      if (mounted && api.session == session) confirmedPush = value;
     } on NotificationPermissionDenied catch (error) {
-      if (mounted && session == api.session) {
+      if (mounted && session == api.session && intent == pushIntent) {
         setState(() => pushEnabled = false);
         final target = toastContext;
         if (target != null)
@@ -135,21 +149,22 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           );
       }
     } catch (e) {
-      if (mounted && session == api.session) {
+      if (mounted && session == api.session && intent == pushIntent) {
+        setState(() => pushEnabled = confirmedPush ?? false);
         toastError(e.toString());
       }
-    } finally {
-      if (mounted) setState(() => pushBusy = false);
     }
   }
 
   final homePage = GlobalKey();
   final messenger = GlobalKey<ScaffoldMessengerState>();
-  BuildContext? get toastContext => homePage.currentContext ?? messenger.currentContext;
+  BuildContext? get toastContext =>
+      homePage.currentContext ?? messenger.currentContext;
   void toastError(String message) {
     final target = toastContext;
     if (target != null) TrackToast.error(target, message);
   }
+
   StreamSubscription<RemoteMessage>? foregroundMessage;
   String? notifiedRequest;
   StreamSubscription<RemoteMessage>? openedMessage;
@@ -169,16 +184,17 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         await FirebaseMessaging.instance
             .setForegroundNotificationPresentationOptions(
-          alert: false,
-          badge: false,
-          sound: false,
-        );
+              alert: false,
+              badge: false,
+              sound: false,
+            );
       }
       foregroundMessage = FirebaseMessaging.onMessage.listen((message) async {
         if (locked || profile == null || !pushEnabled) return;
         final title = message.notification?.title;
         if (title == null) return;
-        final soundAllowed = defaultTargetPlatform != TargetPlatform.iOS ||
+        final soundAllowed =
+            defaultTargetPlatform != TargetPlatform.iOS ||
             await devicePush.soundEnabled();
         if (soundAllowed &&
             (defaultTargetPlatform == TargetPlatform.android ||
@@ -300,7 +316,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       ).invokeMethod<bool>('unlock');
       if (ok != true) {
         toastError(
-          t('فعّل قفل الجهاز ثم أعد المحاولة', 'Enable a device lock and retry'),
+          t(
+            'فعّل قفل الجهاز ثم أعد المحاولة',
+            'Enable a device lock and retry',
+          ),
         );
         return;
       }
@@ -328,7 +347,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
 
   Future<void> savingDisplay = Future.value();
   Future<void> preferences({String? language, bool? night}) async {
-    if (night != null && night != dark) reveal.currentState?.start();
     setState(() {
       locale = language ?? locale;
       dark = night ?? dark;
@@ -338,6 +356,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     final session = api.session;
     savingDisplay = savingDisplay
         .then((_) async {
+          await WidgetsBinding.instance.endOfFrame;
           await api.storage.write(key: 'locale', value: selectedLocale);
           await api.storage.write(key: 'theme', value: selectedTheme);
           if (session != null && session == api.session) {
@@ -461,6 +480,22 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         pageTransitionsTheme: const PageTransitionsTheme(
           builders: {TargetPlatform.android: DirectionalPageMotion()},
         ),
+        dialogTheme: DialogThemeData(
+          elevation: 0,
+          backgroundColor: dark ? const Color(0xff18191b) : Colors.white,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              color: scheme.onSurface.withValues(alpha: .12),
+              width: .6,
+            ),
+          ),
+        ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
             backgroundColor: scheme.onSurface.withValues(alpha: .05),
@@ -505,8 +540,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           shape: Border(),
           collapsedShape: Border(),
         ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: blue,
+        appBarTheme: AppBarTheme(
+          backgroundColor: dark ? const Color(0xff112746) : blue,
           foregroundColor: Colors.white,
           toolbarHeight: 72,
           elevation: 0,
@@ -746,8 +781,9 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           child: Text(item.$2),
           onPressed: () async {
             try {
-              await const MethodChannel('online.beyondtrack.app/device')
-                  .invokeMethod<void>('openLegalPage', item.$1);
+              await const MethodChannel(
+                'online.beyondtrack.app/device',
+              ).invokeMethod<void>('openLegalPage', item.$1);
             } on PlatformException {
               TrackToast.info(
                 context,
@@ -811,27 +847,61 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     }
   }
 
+  Widget preferenceToggle(
+    bool value,
+    IconData first,
+    IconData second,
+    String firstLabel,
+    String secondLabel,
+    ValueChanged<bool> change,
+  ) => CupertinoSlidingSegmentedControl<bool>(
+    groupValue: value,
+    thumbColor: blue,
+    children: {
+      for (final entry in [
+        (true, first, firstLabel),
+        (false, second, secondLabel),
+      ])
+        entry.$1: Tooltip(
+          message: entry.$3,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            child: Icon(
+              entry.$2,
+              size: 21,
+              color: value == entry.$1
+                  ? Colors.white
+                  : dark
+                  ? Colors.white70
+                  : Colors.black54,
+            ),
+          ),
+        ),
+    },
+    onValueChanged: (v) {
+      if (v != null) change(v);
+    },
+  );
+
   Widget account(BuildContext context) {
     final me = profile!;
-    Widget tile(
-      IconData icon,
-      String title, {
-      String? value,
-      Widget? control,
-      VoidCallback? tap,
-    }) => ListTile(
+    Widget tile(IconData icon, String title, {VoidCallback? tap}) => ListTile(
       leading: Container(
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: const Color(0xffedf5fe),
+          color: Theme.of(
+            context,
+          ).colorScheme.onSurface.withValues(alpha: .055),
           borderRadius: BorderRadius.circular(14),
         ),
-        child: Icon(icon, color: blue),
+        child: Icon(icon, color: dark ? const Color(0xff96bfff) : blue),
       ),
       title: Text(title, style: const TextStyle(fontSize: 16)),
-      subtitle: value == null ? null : Text(value),
-      trailing: control,
+      trailing: Icon(
+        locale == 'ar' ? Icons.chevron_left : Icons.chevron_right,
+        size: 18,
+      ),
       onTap: tap,
     );
     return Scaffold(
@@ -846,8 +916,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
               16,
               22,
             ),
-            decoration: const BoxDecoration(
-              color: blue,
+            decoration: BoxDecoration(
+              color: dark ? const Color(0xff112746) : blue,
               borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
             ),
             child: Column(
@@ -874,7 +944,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 const SizedBox(height: 5),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: dark ? const Color(0xff253e60) : Colors.white,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Padding(
@@ -886,7 +956,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                       (me['job_title'] as String?)?.trim().isNotEmpty == true
                           ? me['job_title']
                           : me['role_name'],
-                      style: const TextStyle(color: blue, fontSize: 12),
+                      style: TextStyle(
+                        color: dark ? Colors.white : blue,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ),
@@ -895,24 +968,62 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 12),
           tile(
-            Icons.email_outlined,
-            t('البريد الإلكتروني', 'Email'),
-            value: me['email'],
-          ),
-          ListTile(
-            title: Text(t('اللغة', 'Language')),
-            trailing: languageControl(),
-          ),
-          ListTile(
-            title: Text(t('المظهر', 'Appearance')),
-            trailing: appearanceControl(),
+            Icons.manage_accounts_outlined,
+            t('إعدادات الحساب', 'Account settings'),
+            tap: () async {
+              final updated = await Navigator.of(context).push<Map>(
+                MaterialPageRoute(
+                  builder: (_) => ProfileSettings(api: api, profile: me),
+                ),
+              );
+              if (updated != null && mounted && profile?['id'] == me['id'])
+                setState(
+                  () =>
+                      profile = {...me, ...Map<String, dynamic>.from(updated)},
+                );
+            },
           ),
           tile(
-            Icons.notifications_outlined,
-            t('إشعارات الجهاز', 'Push notifications'),
-            control: Switch(
-              value: pushEnabled,
-              onChanged: pushBusy ? null : togglePush,
+            Icons.tune_outlined,
+            t('التفضيلات', 'Preferences'),
+            tap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (ctx) {
+                  final ar = Localizations.localeOf(ctx).languageCode == 'ar';
+                  final night = Theme.of(ctx).brightness == Brightness.dark;
+                  return Scaffold(
+                    appBar: AppBar(
+                      title: Text(ar ? 'التفضيلات' : 'Preferences'),
+                    ),
+                    body: ListView(
+                      children: [
+                        ListTile(
+                          title: Text(ar ? 'اللغة' : 'Language'),
+                          trailing: preferenceToggle(
+                            ar,
+                            Icons.translate,
+                            Icons.language,
+                            'العربية',
+                            'English',
+                            (v) => preferences(language: v ? 'ar' : 'en'),
+                          ),
+                        ),
+                        ListTile(
+                          title: Text(ar ? 'المظهر' : 'Appearance'),
+                          trailing: preferenceToggle(
+                            night,
+                            Icons.dark_mode_outlined,
+                            Icons.light_mode_outlined,
+                            ar ? 'داكن' : 'Dark',
+                            ar ? 'فاتح' : 'Light',
+                            (v) => preferences(night: v),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
           if (me['force_password_change'] != true)
@@ -939,19 +1050,28 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 item.$2,
                 item.$3,
                 tap: () async {
-                  final paths = item.$1 == 'system'
-                      ? ['/api/v1/pages/system']
-                      : [
-                          '/api/v1/pages/security',
-                          '/api/v1/pages/notification-preferences',
-                        ];
-                  if (!await prepareNavigation(context, api, paths) ||
-                      !context.mounted)
-                    return;
                   await Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => AccountSettings(
                         api: api,
+                        deviceSwitch: item.$1 != 'notification-preferences'
+                            ? null
+                            : StatefulBuilder(
+                                builder: (ctx, update) => SwitchListTile(
+                                  title: Text(
+                                    t('إشعارات الجهاز', 'Push notifications'),
+                                  ),
+                                  value: pushEnabled,
+                                  onChanged: pushBusy
+                                      ? null
+                                      : (v) async {
+                                          final pending = togglePush(v);
+                                          update(() {});
+                                          await pending;
+                                          if (ctx.mounted) update(() {});
+                                        },
+                                ),
+                              ),
                         section: item.$1,
                         title: item.$3,
                         owner: me['is_owner'] == true,

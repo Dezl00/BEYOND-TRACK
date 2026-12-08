@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'api.dart';
@@ -42,27 +43,138 @@ Future<void> saveDownload(
       api.pickingFile = false;
     }
   } catch (e) {
-    if (context.mounted)
-      TrackToast.error(context, e.toString());
+    if (context.mounted) TrackToast.error(context, e.toString());
   }
 }
 
-Future<void> printDocument(
+Widget pdfButton(String label, VoidCallback? action) => Padding(
+  padding: const EdgeInsets.symmetric(horizontal: 8),
+  child: Center(
+    child: TextButton(
+      style: TextButton.styleFrom(
+        backgroundColor: Colors.white.withValues(alpha: .18),
+        foregroundColor: Colors.white,
+      ),
+      onPressed: action,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label),
+          const SizedBox(width: 6),
+          const Icon(Icons.local_printshop_outlined, size: 18),
+        ],
+      ),
+    ),
+  ),
+);
+
+class DocumentTable {
+  const DocumentTable(this.title, this.headers, this.rows);
+  final String title;
+  final List<String> headers;
+  final List<List<dynamic>> rows;
+}
+
+String documentHtml(
+  String title,
+  bool rtl,
+  String logo,
+  Map<String, dynamic> details,
+  List<DocumentTable> tables, {
+  required String fontCss,
+}) {
+  String escape(dynamic v) => const HtmlEscape().convert(
+    latinDigits(v == null || v.toString().isEmpty ? '—' : v.toString()),
+  );
+  final body = StringBuffer();
+  final fields = details.entries.toList();
+  body.write('<table class="meta"><tbody>');
+  for (var i = 0; i < fields.length; i += 2) {
+    body.write('<tr>');
+    for (final field in fields.skip(i).take(2)) {
+      body.write(
+        '<th>${escape(field.key)}</th><td>${escape(field.value)}</td>',
+      );
+    }
+    if (i + 1 == fields.length) body.write('<td colspan="2"></td>');
+    body.write('</tr>');
+  }
+  body.write('</tbody></table>');
+  for (final table in tables) {
+    body.write('<h2>${escape(table.title)}</h2><table><thead><tr>');
+    for (final h in table.headers) {
+      body.write('<th>${escape(h)}</th>');
+    }
+    body.write('</tr></thead><tbody>');
+    for (final row in table.rows) {
+      body.write('<tr>');
+      for (final cell in row) {
+        body.write('<td>${escape(cell)}</td>');
+      }
+      body.write('</tr>');
+    }
+    body.write('</tbody></table>');
+  }
+  return '''<!DOCTYPE html><html lang="${rtl ? 'ar' : 'en'}" dir="${rtl ? 'rtl' : 'ltr'}"><meta charset="utf-8"><style>
+  $fontCss
+  @page{size:A4 landscape}*{box-sizing:border-box}body{font:12px "Track",sans-serif;color:#111;margin:0}
+  header{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:12px}
+  header svg{width:112px;height:44px}header svg *{fill:#111!important}th,h1,h2{font-weight:600}h1{font-size:21px;margin:0}h2{font-size:15px;margin:18px 0 5px;break-after:avoid}
+  table{width:100%;border-collapse:collapse;line-height:1.5}thead{display:table-header-group}tr{break-inside:avoid}
+  th,td{text-align:start;padding:5px 7px;border:1px solid #bbb;overflow-wrap:anywhere;white-space:pre-wrap}th{background:#eee}.meta th{width:15%}.meta td{width:35%}
+  </style><header><h1>${escape(title)}</h1>$logo</header>$body</html>''';
+}
+
+Future<void> previewDocument(
   BuildContext context,
   TrackApi api,
   String title,
-  List<String> lines,
+  Map<String, dynamic> details,
+  List<DocumentTable> tables,
 ) async {
   try {
     api.pickingFile = true;
-    await documents.invokeMethod('printDocument', {
-      'title': latinDigits(title),
-      'text': latinDigits([title, ...lines].join('\n')),
-      'rtl': api.locale == 'ar',
-    });
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      final asset = await rootBundle.loadString('assets/brand/logo.svg');
+      final family = api.locale == 'ar' ? 'IBMPlexSansArabic' : 'IBMPlexSans';
+      final faces = await Future.wait([
+        for (final weight in ['Regular', 'SemiBold'])
+          rootBundle
+              .load('assets/fonts/$family-$weight.ttf')
+              .then(
+                (data) =>
+                    '@font-face{font-family:Track;font-weight:${weight == 'Regular' ? 400 : 600};src:url(data:font/ttf;base64,${base64Encode(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes))}) format("truetype")}',
+              ),
+      ]);
+      await documents.invokeMethod('previewDocument', {
+        'title': title,
+        'rtl': api.locale == 'ar',
+        'html': documentHtml(
+          title,
+          api.locale == 'ar',
+          asset.substring(asset.indexOf('<svg')),
+          details,
+          tables,
+          fontCss: faces.join(),
+        ),
+      });
+    } else {
+      await documents.invokeMethod('printDocument', {
+        'title': title,
+        'rtl': api.locale == 'ar',
+        'text': [
+          title,
+          for (final e in details.entries) '${e.key}: ${e.value ?? '—'}',
+          for (final table in tables) ...[
+            table.title,
+            table.headers.join(' · '),
+            for (final row in table.rows) row.map((v) => v ?? '—').join(' · '),
+          ],
+        ].join('\n'),
+      });
+    }
   } catch (e) {
-    if (context.mounted)
-      TrackToast.error(context, e.toString());
+    if (context.mounted) TrackToast.error(context, e.toString());
   } finally {
     api.pickingFile = false;
   }

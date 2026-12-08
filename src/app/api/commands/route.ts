@@ -9,7 +9,8 @@ import { errorResponse, AppError } from "@/server/errors";
 import * as requests from "@/server/requests";
 import * as admin from "@/server/admin";
 import { processJobs } from "@/server/jobs";
-import { db, sql } from "@/db";
+import { db, one, sql } from "@/db";
+import { audit, changes } from "@/server/events";
 import { deleteSchema, deleteRecord } from "@/server/delete";
 import { issueRequestPurge, purgeRequests } from "@/server/request-purge";
 export const maxDuration = 60;
@@ -135,6 +136,22 @@ export async function POST(req: Request) {
           path: "/",
           maxAge: 31536000,
         });
+        break;
+      }
+      case "self-profile": {
+        const { name, username } = v.selfProfileSchema.parse(data);
+        await db().transaction(async (tx) => {
+          const old = await one<{ name: string; username: string }>(
+            sql`SELECT name,username FROM users WHERE id=${a.id} FOR UPDATE`,
+            tx,
+          );
+          if (!old) throw new AppError("notFound", 404);
+          await tx.execute(
+            sql`UPDATE users SET name=${name},username=${username} WHERE id=${a.id}`,
+          );
+          await audit(tx, a.id, m, 1, 0, a.id, changes(old, { name, username }));
+        });
+        result = { name, username };
         break;
       }
       case "password":

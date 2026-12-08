@@ -11,13 +11,13 @@ Color trackSurface(BuildContext context) =>
     ? Theme.of(context).colorScheme.surface
     : Colors.white;
 
-String latinDigits(String value) => value.replaceAllMapped(
-  RegExp('[٠-٩۰-۹]'),
-  (match) {
-    final code = match.group(0)!.codeUnitAt(0);
-    return String.fromCharCode(code >= 0x06f0 ? code - 0x06f0 + 0x30 : code - 0x0660 + 0x30);
-  },
-);
+String latinDigits(String value) =>
+    value.replaceAllMapped(RegExp('[٠-٩۰-۹]'), (match) {
+      final code = match.group(0)!.codeUnitAt(0);
+      return String.fromCharCode(
+        code >= 0x06f0 ? code - 0x06f0 + 0x30 : code - 0x0660 + 0x30,
+      );
+    });
 
 String quantityText(dynamic value) {
   final text = latinDigits(value?.toString() ?? '');
@@ -35,9 +35,11 @@ String displayDate(BuildContext context, dynamic value, {bool time = false}) {
       : parsed.toUtc().add(const Duration(hours: 3));
   final format = MaterialLocalizations.of(context);
   final day = format.formatCompactDate(date);
-  return latinDigits(time
-      ? '$day · ${format.formatTimeOfDay(TimeOfDay.fromDateTime(date))}'
-      : day);
+  return latinDigits(
+    time
+        ? '$day · ${format.formatTimeOfDay(TimeOfDay.fromDateTime(date))}'
+        : day,
+  );
 }
 
 enum TrackToastTone { error, success, info }
@@ -173,15 +175,42 @@ class _TrackToastBannerState extends State<_TrackToastBanner> {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final (background, foreground, icon) = switch (widget.tone) {
-      TrackToastTone.error => dark
-          ? (const Color(0xff421c20), const Color(0xffffb8b8), Icons.error_outline_rounded)
-          : (const Color(0xffffe9e9), const Color(0xffa92828), Icons.error_outline_rounded),
-      TrackToastTone.success => dark
-          ? (const Color(0xff193b25), const Color(0xffa7e6b2), Icons.check_circle_outline_rounded)
-          : (const Color(0xffe8f6eb), const Color(0xff205f32), Icons.check_circle_outline_rounded),
-      TrackToastTone.info => dark
-          ? (const Color(0xff1c304b), const Color(0xffb9d4ff), Icons.notifications_none_rounded)
-          : (const Color(0xffeaf2ff), const Color(0xff2858a5), Icons.notifications_none_rounded),
+      TrackToastTone.error =>
+        dark
+            ? (
+                const Color(0xff421c20),
+                const Color(0xffffb8b8),
+                Icons.error_outline_rounded,
+              )
+            : (
+                const Color(0xffffe9e9),
+                const Color(0xffa92828),
+                Icons.error_outline_rounded,
+              ),
+      TrackToastTone.success =>
+        dark
+            ? (
+                const Color(0xff193b25),
+                const Color(0xffa7e6b2),
+                Icons.check_circle_outline_rounded,
+              )
+            : (
+                const Color(0xffe8f6eb),
+                const Color(0xff205f32),
+                Icons.check_circle_outline_rounded,
+              ),
+      TrackToastTone.info =>
+        dark
+            ? (
+                const Color(0xff1c304b),
+                const Color(0xffb9d4ff),
+                Icons.notifications_none_rounded,
+              )
+            : (
+                const Color(0xffeaf2ff),
+                const Color(0xff2858a5),
+                Icons.notifications_none_rounded,
+              ),
     };
     final font = Directionality.of(context) == TextDirection.rtl
         ? 'IBM Plex Sans Arabic'
@@ -209,7 +238,10 @@ class _TrackToastBannerState extends State<_TrackToastBanner> {
                     color: background,
                     borderRadius: BorderRadius.circular(18),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -220,16 +252,27 @@ class _TrackToastBannerState extends State<_TrackToastBanner> {
                                 ? SelectableText(
                                     widget.message,
                                     maxLines: 3,
-                                    style: TextStyle(color: foreground, fontFamily: font, fontSize: 13, height: 1.3),
+                                    style: TextStyle(
+                                      color: foreground,
+                                      fontFamily: font,
+                                      fontSize: 13,
+                                      height: 1.3,
+                                    ),
                                   )
                                 : Text(
                                     widget.message,
                                     maxLines: 3,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: foreground, fontFamily: font, fontSize: 13, height: 1.3),
+                                    style: TextStyle(
+                                      color: foreground,
+                                      fontFamily: font,
+                                      fontSize: 13,
+                                      height: 1.3,
+                                    ),
                                   ),
                           ),
-                          if (widget.actionLabel != null && widget.onAction != null) ...[
+                          if (widget.actionLabel != null &&
+                              widget.onAction != null) ...[
                             const SizedBox(width: 8),
                             TextButton(
                               onPressed: () {
@@ -238,11 +281,20 @@ class _TrackToastBannerState extends State<_TrackToastBanner> {
                               },
                               style: TextButton.styleFrom(
                                 foregroundColor: foreground,
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 5,
+                                ),
                                 minimumSize: Size.zero,
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
-                              child: Text(widget.actionLabel!, style: TextStyle(fontFamily: font, fontWeight: FontWeight.w600)),
+                              child: Text(
+                                widget.actionLabel!,
+                                style: TextStyle(
+                                  fontFamily: font,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ],
                         ],
@@ -334,9 +386,73 @@ class StatusBadge extends StatelessWidget {
     this.arabic, {
     super.key,
     this.compact = false,
+    this.uniform = false,
   });
   final int? status;
-  final bool arabic, compact;
+  final bool arabic, compact, uniform;
+  List<String> get shortLabels => arabic
+      ? const [
+          'مسودة',
+          'مراجعة فنية',
+          'قيد المشتريات',
+          'بانتظار الاستلام',
+          'استلام جزئي',
+          'بانتظار الإغلاق',
+          'مغلق',
+          'مرفوض',
+          'ملغى',
+          'مراجعة مالية',
+          'اعتماد التسعير',
+          'بانتظار الدفع',
+          'اعتماد الإنشاءات',
+          'تعليق الإنشاءات',
+          'معاد للتعديل',
+          'اعتماد المشاريع',
+          'بانتظار الفاتورة',
+        ]
+      : const [
+          'Draft',
+          'Technical review',
+          'In procurement',
+          'Awaiting receipt',
+          'Partial receipt',
+          'Awaiting closure',
+          'Closed',
+          'Rejected',
+          'Cancelled',
+          'Finance review',
+          'Quote approval',
+          'Awaiting payment',
+          'Construction approval',
+          'Construction hold',
+          'Needs revision',
+          'Projects approval',
+          'Awaiting invoice',
+        ];
+
+  static const _labelStyle = TextStyle(
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+  );
+  static final _widths =
+      <(bool, TextStyle, TextScaler, TextDirection), double>{};
+  double labelWidth(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(_labelStyle);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    return _widths.putIfAbsent((arabic, style, scaler, direction), () {
+      final painter = TextPainter(textDirection: direction, textScaler: scaler);
+      double width = 0;
+      for (final label in shortLabels) {
+        painter.text = TextSpan(text: label, style: style);
+        painter.layout();
+        if (painter.width > width) width = painter.width;
+      }
+      painter.dispose();
+      return width.ceilToDouble();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final labels = arabic ? statusesArabic : statusesEnglish;
@@ -345,8 +461,11 @@ class StatusBadge extends StatelessWidget {
         : '—';
     final (bg, fg, icon) = switch (status) {
       0 => (0xffeeeeef, 0xff484d55, Icons.radio_button_unchecked_rounded),
-      1 || 10 || 12 || 13 || 15 =>
-        (0xffd9effb, 0xff0876bd, Icons.warning_rounded),
+      1 ||
+      10 ||
+      12 ||
+      13 ||
+      15 => (0xffd9effb, 0xff0876bd, Icons.warning_rounded),
       2 || 4 || 14 => (0xfff0dafa, 0xff8c12b5, Icons.donut_large_rounded),
       3 || 9 || 11 || 16 => (0xffffe6c5, 0xffc96b00, Icons.schedule_rounded),
       5 || 6 => (0xffd9f5df, 0xff159447, Icons.check_circle_rounded),
@@ -359,18 +478,41 @@ class StatusBadge extends StatelessWidget {
     return Tooltip(
       message: label,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        padding: EdgeInsets.symmetric(
+          horizontal: uniform ? 4 : 10,
+          vertical: 7,
+        ),
         decoration: BoxDecoration(
           color: dark ? foreground.withValues(alpha: .18) : background,
           borderRadius: BorderRadius.circular(18),
         ),
         child: Row(
-          mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisSize: compact && !uniform
+              ? MainAxisSize.max
+              : MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(icon, color: foreground, size: compact ? 15 : 17),
             const SizedBox(width: 5),
-            compact
+            uniform
+                ? SizedBox(
+                    width: labelWidth(context),
+                    child: Text(
+                      status != null &&
+                              status! >= 0 &&
+                              status! < shortLabels.length
+                          ? shortLabels[status!]
+                          : label,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      style: _labelStyle.copyWith(
+                        color: dark
+                            ? Color.lerp(foreground, Colors.white, .5)
+                            : foreground,
+                      ),
+                    ),
+                  )
+                : compact
                 ? Expanded(
                     child: Text(
                       label,
@@ -500,9 +642,7 @@ class _StatusTabsState extends State<StatusTabs> {
                             fontWeight: selected
                                 ? FontWeight.w600
                                 : FontWeight.w400,
-                            color: selected
-                                ? Colors.white
-                                : palette.onSurface,
+                            color: selected ? Colors.white : palette.onSurface,
                           ),
                         ),
                       ),
@@ -642,11 +782,7 @@ class RequestTable extends StatelessWidget {
                     flex: 19,
                     child: Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: StatusBadge(
-                        item['status'],
-                        arabic,
-                        compact: true,
-                      ),
+                      child: StatusBadge(item['status'], arabic, compact: true),
                     ),
                   ),
                   SizedBox(
@@ -685,7 +821,9 @@ class RequestTable extends StatelessWidget {
                 ),
                 Expanded(
                   flex: 10,
-                  child: Center(child: columnLabel(arabic ? 'التاريخ' : 'Date')),
+                  child: Center(
+                    child: columnLabel(arabic ? 'التاريخ' : 'Date'),
+                  ),
                 ),
                 Expanded(
                   flex: 19,
@@ -844,7 +982,8 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
         monthWheel.jumpToItem(next.month - _firstMonth(next.year));
       }
       if (dayWheel.hasClients &&
-          dayWheel.selectedItem != next.day - _firstDay(next.year, next.month)) {
+          dayWheel.selectedItem !=
+              next.day - _firstDay(next.year, next.month)) {
         dayWheel.jumpToItem(next.day - _firstDay(next.year, next.month));
       }
     });
@@ -948,25 +1087,27 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
                         _wheel(
                           context,
                           controller: dayWheel,
-                          count: _lastDay(selected.year, selected.month) -
+                          count:
+                              _lastDay(selected.year, selected.month) -
                               _firstDay(selected.year, selected.month) +
                               1,
                           label: (index) =>
                               '${_firstDay(selected.year, selected.month) + index}',
                           changed: (index) => _changeDate(
-                            day: _firstDay(selected.year, selected.month) +
+                            day:
+                                _firstDay(selected.year, selected.month) +
                                 index,
                           ),
                         ),
                         _wheel(
                           context,
                           controller: monthWheel,
-                          count: _lastMonth(selected.year) -
+                          count:
+                              _lastMonth(selected.year) -
                               _firstMonth(selected.year) +
                               1,
-                          label: (index) => _monthName(
-                            _firstMonth(selected.year) + index,
-                          ),
+                          label: (index) =>
+                              _monthName(_firstMonth(selected.year) + index),
                           changed: (index) => _changeDate(
                             month: _firstMonth(selected.year) + index,
                           ),
@@ -975,12 +1116,12 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
                         _wheel(
                           context,
                           controller: monthWheel,
-                          count: _lastMonth(selected.year) -
+                          count:
+                              _lastMonth(selected.year) -
                               _firstMonth(selected.year) +
                               1,
-                          label: (index) => _monthName(
-                            _firstMonth(selected.year) + index,
-                          ),
+                          label: (index) =>
+                              _monthName(_firstMonth(selected.year) + index),
                           changed: (index) => _changeDate(
                             month: _firstMonth(selected.year) + index,
                           ),
@@ -988,13 +1129,15 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
                         _wheel(
                           context,
                           controller: dayWheel,
-                          count: _lastDay(selected.year, selected.month) -
+                          count:
+                              _lastDay(selected.year, selected.month) -
                               _firstDay(selected.year, selected.month) +
                               1,
                           label: (index) =>
                               '${_firstDay(selected.year, selected.month) + index}',
                           changed: (index) => _changeDate(
-                            day: _firstDay(selected.year, selected.month) +
+                            day:
+                                _firstDay(selected.year, selected.month) +
                                 index,
                           ),
                         ),
@@ -1002,14 +1145,10 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
                       _wheel(
                         context,
                         controller: yearWheel,
-                        count: widget.lastDate.year -
-                            widget.firstDate.year +
-                            1,
-                        label: (index) =>
-                            '${widget.firstDate.year + index}',
-                        changed: (index) => _changeDate(
-                          year: widget.firstDate.year + index,
-                        ),
+                        count: widget.lastDate.year - widget.firstDate.year + 1,
+                        label: (index) => '${widget.firstDate.year + index}',
+                        changed: (index) =>
+                            _changeDate(year: widget.firstDate.year + index),
                       ),
                     ],
                   ),

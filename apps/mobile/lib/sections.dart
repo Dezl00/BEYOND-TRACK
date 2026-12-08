@@ -99,8 +99,14 @@ class SectionDirectory extends StatelessWidget {
       itemBuilder: (ctx, i) {
         final key = sections[i];
         return Material(
-          color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: .055),
-          borderRadius: BorderRadius.circular(18),
+          color: trackSurface(ctx),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              width: .6,
+              color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: .15),
+            ),
+          ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => open(key),
@@ -287,6 +293,12 @@ class _SectionPageState extends State<SectionPage> {
             appBar: TrackHeader(
               api: widget.api,
               title: rowTitle(row),
+              trailing: keyName == 'projects' && canExport
+                  ? pdfButton(
+                      t('طباعة', 'Print'),
+                      () => previewProject(ctx, row),
+                    )
+                  : null,
               afterChange: () => Navigator.pop(ctx),
             ),
             body: ListView(
@@ -329,7 +341,85 @@ class _SectionPageState extends State<SectionPage> {
     if (saved == true && mounted) {
       await load();
       if (mounted)
-        TrackToast.success(context, t('تم الاستيراد بنجاح', 'Imported successfully'));
+        TrackToast.success(
+          context,
+          t('تم الاستيراد بنجاح', 'Imported successfully'),
+        );
+    }
+  }
+
+  Future<void> previewProject(BuildContext pageContext, Map project) async {
+    try {
+      final canList = (widget.profile['permissions'] as List? ?? []).contains(
+        'requests.view',
+      );
+      final requests = <Map>[];
+      if (canList) {
+        String? cursor;
+        do {
+          final page = await widget.api.page(
+            sectionPath('requests', project['id'], cursor: cursor),
+          );
+          if (!pageContext.mounted ||
+              ModalRoute.of(pageContext)?.isCurrent != true)
+            return;
+          requests.addAll((page['items'] as List).cast<Map>());
+          cursor = page['next'];
+        } while (cursor != null);
+      }
+      if (!pageContext.mounted) return;
+      final statuses = widget.api.locale == 'ar'
+          ? statusesArabic
+          : statusesEnglish;
+      await previewDocument(
+        pageContext,
+        widget.api,
+        project['name'],
+        {
+          t('الرمز', 'Code'): project['code'],
+          t('الموقع', 'Location'): project['location'],
+          t('العميل', 'Client'): project['client'],
+          t('الحالة', 'Status'): project['archived'] == true
+              ? t('مؤرشف', 'Archived')
+              : t('نشط', 'Active'),
+          t('تاريخ البدء', 'Start date'): displayDate(
+            pageContext,
+            project['start_date'],
+          ),
+          t('تاريخ الانتهاء', 'End date'): displayDate(
+            pageContext,
+            project['end_date'],
+          ),
+          t('التفاصيل', 'Details'): project['details'],
+        },
+        [
+          if (canList)
+            DocumentTable(
+              t('طلبات المشروع', 'Project requests'),
+              [
+                t('رقم الطلب', 'Request'),
+                t('مقدم الطلب', 'Requested by'),
+                t('التاريخ', 'Created'),
+                t('الحالة', 'Status'),
+                t('المورد', 'Supplier'),
+                t('عدد البنود', 'Items'),
+              ],
+              [
+                for (final row in requests)
+                  [
+                    row['number'],
+                    row['created_by_name'],
+                    displayDate(pageContext, row['created_at']),
+                    indexedLabel(statuses, row['status'], '—'),
+                    row['supplier_name'],
+                    row['line_count'],
+                  ],
+              ],
+            ),
+        ],
+      );
+    } catch (e) {
+      if (pageContext.mounted) TrackToast.error(pageContext, e.toString());
     }
   }
 
@@ -350,21 +440,39 @@ class _SectionPageState extends State<SectionPage> {
         cursor = res['data']['next'];
       }
       if (!mounted) return;
-      await printDocument(context, widget.api, title, [
-        name,
-        t(
-          'المادة · الوحدة · المخصص · المطلوب · المستلم',
-          'Material · Unit · Allocated · Requested · Received',
-        ),
-        for (final r in data)
-          [
-            r['name'],
-            r['unit_name'],
-            r['allocated'],
-            r['requested'],
-            r['received'],
-          ].where((v) => v != null).join(' · '),
-      ]);
+      await previewDocument(
+        context,
+        widget.api,
+        title,
+        {
+          t('المشروع', 'Project'): name,
+          t('الطلبات', 'Requests'): summary['request_count'],
+          t('الاستلام', 'Receipts'): summary['receipt_count'],
+          t('المواد', 'Materials'): summary['materials'],
+        },
+        [
+          DocumentTable(
+            t('المواد', 'Materials'),
+            [
+              t('المادة', 'Material'),
+              t('الوحدة', 'Unit'),
+              t('المخصص', 'Allocated'),
+              t('المطلوب', 'Requested'),
+              t('المستلم', 'Received'),
+            ],
+            [
+              for (final r in data)
+                [
+                  r['name'],
+                  r['unit_name'],
+                  r['allocated'],
+                  r['requested'],
+                  r['received'],
+                ],
+            ],
+          ),
+        ],
+      );
     } catch (e) {
       if (mounted) TrackToast.error(context, e.toString());
     }
@@ -415,29 +523,43 @@ class _SectionPageState extends State<SectionPage> {
 
   Future<void> setRowActive(Map row, bool nextValue) async {
     final id = row['id'] as String;
-    if (pendingActivation.containsKey(id)) return;
+    final running = pendingActivation.containsKey(id);
     setState(() => pendingActivation[id] = nextValue);
+    if (running) return;
+    final api = widget.api,
+        resource = resourceCommands[keyName],
+        session = api.session;
+    final archived = keyName == 'projects';
+    var confirmed = archived ? row['archived'] != true : row['active'] == true;
+    await WidgetsBinding.instance.endOfFrame;
     try {
-      await widget.api.call('/api/commands', {
-        'command': 'activation',
-        'data': {
-          'resource': resourceCommands[keyName],
-          'id': id,
-          'active': nextValue,
-        },
-      });
-      if (mounted)
+      while (pendingActivation[id] != confirmed && api.session == session) {
+        final desired = pendingActivation[id]!;
+        await api.call('/api/commands', {
+          'command': 'activation',
+          'data': {'resource': resource, 'id': id, 'active': desired},
+        });
+        confirmed = desired;
+      }
+      if (mounted && api.session == session)
         TrackToast.success(
           context,
-          nextValue
+          confirmed
               ? t('تم تفعيل العنصر', 'Item activated')
               : t('تم إيقاف العنصر', 'Item deactivated'),
         );
-      if (mounted) await load(force: true);
     } catch (e) {
       if (mounted) TrackToast.error(context, e.toString());
     } finally {
-      if (mounted) setState(() => pendingActivation.remove(id));
+      if (mounted)
+        setState(() {
+          for (final current in rows.where((r) => r['id'] == id)) {
+            current[archived ? 'archived' : 'active'] = archived
+                ? !confirmed
+                : confirmed;
+          }
+          pendingActivation.remove(id);
+        });
     }
   }
 
@@ -503,7 +625,10 @@ class _SectionPageState extends State<SectionPage> {
           for (final row in rows)
             DataRow(
               cells: [
-                cell(row['name']),
+                if (project)
+                  DataCell(Text(row['name']), onTap: () => select(row))
+                else
+                  cell(row['name']),
                 DataCell(
                   Switch(
                     value:
@@ -512,9 +637,7 @@ class _SectionPageState extends State<SectionPage> {
                             ? row['archived'] != true
                             : row['active'] == true),
                     activeTrackColor: trackGreen,
-                    onChanged: edit && !pendingActivation.containsKey(row['id'])
-                        ? (v) => setRowActive(row, v)
-                        : null,
+                    onChanged: edit ? (v) => setRowActive(row, v) : null,
                   ),
                 ),
                 if (edit || canDelete)
@@ -605,7 +728,17 @@ class _SectionPageState extends State<SectionPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: TrackHeader(api: widget.api, title: title, back: widget.back),
+    appBar: TrackHeader(
+      api: widget.api,
+      title: title,
+      back: widget.back,
+      trailing: report && canExport
+          ? pdfButton(
+              t('طباعة', 'Print'),
+              !busy && error.isEmpty ? printReport : null,
+            )
+          : null,
+    ),
     floatingActionButton: canWrite(false)
         ? FloatingActionButton(
             onPressed: () => editResource(),
@@ -684,12 +817,6 @@ class _SectionPageState extends State<SectionPage> {
                           'text/csv',
                         ),
                       ),
-                    if (report && canExport && !busy && error.isEmpty)
-                      IconButton(
-                        onPressed: printReport,
-                        icon: const Icon(Icons.print),
-                        tooltip: t('طباعة', 'Print'),
-                      ),
                   ],
                 ),
                 report
@@ -736,7 +863,8 @@ class _SectionPageState extends State<SectionPage> {
             );
           if (tabular && i == 1) return catalogTable();
           if (i == (tabular ? 2 : rows.length + 1)) {
-            if (busy) return const SizedBox.shrink();
+            if (busy)
+              return const Center(child: CircularProgressIndicator.adaptive());
             if (error.isNotEmpty)
               return TextButton(
                 onPressed: () => load(more: rows.isNotEmpty),
@@ -799,9 +927,6 @@ Future<void> openRequestDetail(
   TrackApi api,
   String id,
 ) async {
-  if (!await prepareNavigation(context, api, ['/api/requests/$id']) ||
-      !context.mounted)
-    return;
   await Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => RequestDetail(api: api, id: id),
@@ -871,6 +996,7 @@ class _RequestDetailState extends State<RequestDetail> {
       rethrow;
     }
   }
+
   void refresh() => setState(() {
     olderEvents.clear();
     loadedHistory = false;
@@ -988,6 +1114,11 @@ class _RequestDetailState extends State<RequestDetail> {
     if (MediaQuery.sizeOf(context).width < 390) {
       return IconButton(
         tooltip: label,
+        style: IconButton.styleFrom(
+          backgroundColor: Theme.of(
+            context,
+          ).colorScheme.onSurface.withValues(alpha: .08),
+        ),
         visualDensity: VisualDensity.compact,
         onPressed: onPressed,
         icon: Icon(icon, size: 19),
@@ -995,7 +1126,10 @@ class _RequestDetailState extends State<RequestDetail> {
     }
     return TextButton.icon(
       style: TextButton.styleFrom(
-        foregroundColor: Theme.of(context).colorScheme.primary,
+        backgroundColor: Theme.of(
+          context,
+        ).colorScheme.onSurface.withValues(alpha: .08),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         padding: const EdgeInsets.symmetric(horizontal: 7),
         minimumSize: const Size(0, 40),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1027,27 +1161,145 @@ class _RequestDetailState extends State<RequestDetail> {
     }
   }
 
-  Future<void> printRequest(Map request) => printDocument(
-    context,
-    widget.api,
-    latinDigits(request['number'].toString()),
-    [
-      '${t('المشروع', 'Project')}: ${request['project_name'] ?? '—'}',
-      '${t('مقدم الطلب', 'Requested by')}: ${request['created_by_name'] ?? '—'}',
-      '${t('تاريخ الإنشاء', 'Created')}: ${displayDate(context, request['created_at'], time: true)}',
-      '${t('تاريخ الحاجة', 'Required by')}: ${request['required_by'] == null ? '—' : displayDate(context, request['required_by'])}',
-      '${t('الوصف', 'Description')}: ${request['notes'] ?? '—'}',
-      for (var i = 0; i < (request['lines'] as List).length; i++)
-        '${latinDigits((i + 1).toString())}. ${request['lines'][i]['material_name']} · ${quantityText(request['lines'][i]['quantity'])} ${request['lines'][i]['unit_name'] ?? ''}',
-      for (final event in request['history']['items'] as List)
+  bool preparingPdf = false;
+  Future<void> printRequest(Map r) async {
+    if (preparingPdf) return;
+    preparingPdf = true;
+    try {
+      final history = [...r['history']['items']];
+      String? cursor = r['history']['next'];
+      while (cursor != null) {
+        final page = await widget.api.page(
+          '/api$path?cursor=' + Uri.encodeQueryComponent(cursor),
+        );
+        if (!mounted) return;
+        history.addAll(page['history']['items']);
+        cursor = page['history']['next'];
+      }
+      if (!mounted) return;
+      final lines = r['lines'] as List;
+      final prices = lines.any((l) => l['price'] != null);
+      await previewDocument(
+        context,
+        widget.api,
+        t('طلب رقم ', 'Request ') + r['number'].toString(),
+        {
+          t('المشروع', 'Project'): r['project_name'],
+          t('الحالة', 'Status'): status(r['status']),
+          t('مقدم الطلب', 'Requested by'): r['created_by_name'],
+          t('تاريخ الإنشاء', 'Created'): displayDate(
+            context,
+            r['created_at'],
+            time: true,
+          ),
+          t('تاريخ الحاجة', 'Required by'): displayDate(
+            context,
+            r['required_by'],
+          ),
+          t('المورد', 'Supplier'): r['supplier_name'],
+          if (r['expected_at'] != null)
+            t('التسليم المتوقع', 'Expected delivery'): displayDate(
+              context,
+              r['expected_at'],
+            ),
+          t('الوصف', 'Description'): r['notes'],
+        },
         [
-          status(event['to_status']),
-          event['user_name'],
-          displayDate(context, event['created_at'], time: true),
-          event['note'],
-        ].where((value) => value != null && value != '').join(' · '),
-    ],
-  );
+          DocumentTable(
+            t('المواد المطلوبة', 'Requested materials'),
+            [
+              '#',
+              t('البند', 'BOQ'),
+              t('المادة', 'Material'),
+              t('الكمية', 'Quantity'),
+              t('الوحدة', 'Unit'),
+              if (prices) t('السعر', 'Price'),
+              t('ملاحظات', 'Notes'),
+            ],
+            [
+              for (final (i, l) in lines.indexed)
+                [
+                  i + 1,
+                  l['code'],
+                  l['material_name'],
+                  quantityText(l['quantity']),
+                  l['unit_name'],
+                  if (prices) l['price'],
+                  l['notes'],
+                ],
+            ],
+          ),
+          if ((r['quotes'] as List? ?? []).isNotEmpty)
+            DocumentTable(
+              t('عروض الأسعار', 'Quotations'),
+              [
+                t('المورد', 'Supplier'),
+                t('التسليم المتوقع', 'Expected delivery'),
+                t('مختار', 'Selected'),
+              ],
+              [
+                for (final q in r['quotes'])
+                  [
+                    q['supplier_name'],
+                    displayDate(context, q['expected_at']),
+                    q['selected'] == true ? t('نعم', 'Yes') : t('لا', 'No'),
+                  ],
+              ],
+            ),
+          if ((r['receipts'] as List? ?? []).isNotEmpty)
+            DocumentTable(
+              t('الاستلام', 'Receipts'),
+              [
+                t('المستلم', 'Received by'),
+                t('التاريخ', 'Date'),
+                t('ملاحظات', 'Notes'),
+              ],
+              [
+                for (final e in r['receipts'])
+                  [
+                    e['received_by'],
+                    displayDate(context, e['created_at'], time: true),
+                    e['notes'],
+                  ],
+              ],
+            ),
+          if ((r['files'] as List? ?? []).isNotEmpty)
+            DocumentTable(
+              t('المرفقات', 'Attachments'),
+              [t('اسم الملف', 'Filename'), t('التاريخ', 'Date')],
+              [
+                for (final f in r['files'])
+                  [f['name'], displayDate(context, f['created_at'])],
+              ],
+            ),
+          DocumentTable(
+            t('سجل الطلب', 'Request history'),
+            [
+              t('التاريخ', 'Date'),
+              t('المستخدم', 'User'),
+              t('الحالة السابقة', 'Previous status'),
+              t('الحالة', 'Status'),
+              t('ملاحظات', 'Notes'),
+            ],
+            [
+              for (final e in history)
+                [
+                  displayDate(context, e['created_at'], time: true),
+                  e['user_name'] ?? t('النظام', 'System'),
+                  status(e['from_status']),
+                  status(e['to_status']),
+                  e['note'],
+                ],
+            ],
+          ),
+        ],
+      );
+    } catch (e) {
+      if (mounted) TrackToast.error(context, e.toString());
+    } finally {
+      preparingPdf = false;
+    }
+  }
 
   Widget detailLine(
     BuildContext context,
@@ -1213,7 +1465,9 @@ class _RequestDetailState extends State<RequestDetail> {
         color: trackSurface(context),
         border: Border(
           top: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .55),
+            color: Theme.of(
+              context,
+            ).colorScheme.outlineVariant.withValues(alpha: .55),
             width: .6,
           ),
         ),
@@ -1235,11 +1489,7 @@ class _RequestDetailState extends State<RequestDetail> {
                         ? null
                         : () {
                             if (primaryAction == 'overage') {
-                              openOperation(
-                                request,
-                                'overage',
-                                primaryLabel!,
-                              );
+                              openOperation(request, 'overage', primaryLabel!);
                             } else {
                               transition(
                                 request,
@@ -1261,12 +1511,8 @@ class _RequestDetailState extends State<RequestDetail> {
                     foreground: redForeground,
                     onPressed: submitting
                         ? null
-                        : () => transition(
-                            request,
-                            t('رفض', 'Reject'),
-                            7,
-                            true,
-                          ),
+                        : () =>
+                              transition(request, t('رفض', 'Reject'), 7, true),
                   ),
                 ),
             ],
@@ -1286,35 +1532,17 @@ class _RequestDetailState extends State<RequestDetail> {
         initialData: widget.api.snapshot('/api$path'),
         builder: (ctx, state) {
           final request = state.data;
-          final number = request?['number']?.toString() ??
+          final number =
+              request?['number']?.toString() ??
               t('تفاصيل الطلب', 'Request details');
           return TrackHeader(
             api: widget.api,
             title: number,
             selectable: false,
             back: widget.close,
-            titleContent: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    latinDigits(number),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: t('طباعة الطلب', 'Print request'),
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.print_outlined),
-                  onPressed: request == null ? null : () => printRequest(request),
-                ),
-              ],
+            trailing: pdfButton(
+              t('طباعة', 'Print'),
+              request == null ? null : () => printRequest(request),
             ),
           );
         },
@@ -1347,7 +1575,8 @@ class _RequestDetailState extends State<RequestDetail> {
               ],
             ),
           );
-        if (!s.hasData) return const SizedBox.shrink();
+        if (!s.hasData)
+          return const Center(child: CircularProgressIndicator.adaptive());
         final r = s.requireData, actions = r['actions'] as Map;
         final history = [...(r['history']['items'] as List), ...olderEvents];
         final cursor = loadedHistory ? olderCursor : r['history']['next'];
@@ -1378,13 +1607,9 @@ class _RequestDetailState extends State<RequestDetail> {
                       icon: Icons.pause_circle_outline_rounded,
                       onPressed: submitting
                           ? null
-                          : () => transition(
-                              r,
-                              t('تعليق', 'Hold'),
-                              13,
-                              true,
-                            ),
+                          : () => transition(r, t('تعليق', 'Hold'), 13, true),
                     ),
+                  const SizedBox(width: 4),
                   if (actions['edit'] == true)
                     _quickRequestAction(
                       context: ctx,
@@ -1397,6 +1622,24 @@ class _RequestDetailState extends State<RequestDetail> {
                               'edit',
                               t('تعديل الطلب', 'Edit request'),
                             ),
+                    ),
+                  if (actions['cancel'] == true)
+                    PopupMenuButton<int>(
+                      enabled: !submitting,
+                      icon: const Icon(Icons.more_horiz),
+                      tooltip: t('خيارات الطلب', 'Request options'),
+                      onSelected: (_) => transition(
+                        r,
+                        t('إلغاء الطلب', 'Cancel request'),
+                        8,
+                        true,
+                      ),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 8,
+                          child: Text(t('إلغاء الطلب', 'Cancel request')),
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -1451,9 +1694,9 @@ class _RequestDetailState extends State<RequestDetail> {
                 children: [
                   TableRow(
                     decoration: BoxDecoration(
-                      color: Theme.of(ctx).colorScheme.onSurface.withValues(
-                        alpha: .065,
-                      ),
+                      color: Theme.of(
+                        ctx,
+                      ).colorScheme.onSurface.withValues(alpha: .065),
                     ),
                     children: [
                       for (final v in [
@@ -1481,9 +1724,11 @@ class _RequestDetailState extends State<RequestDetail> {
                     materialRow(ctx, r['lines'][i] as Map, i),
                 ],
               ),
-              if (['submit', 'returnPricing', 'cancel', 'restore'].any(
-                (key) => actions[key] == true,
-              )) ...[
+              if ([
+                'submit',
+                'returnPricing',
+                'restore',
+              ].any((key) => actions[key] == true)) ...[
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
@@ -1497,7 +1742,6 @@ class _RequestDetailState extends State<RequestDetail> {
                         2,
                         true,
                       ),
-                      ('cancel', t('إلغاء الطلب', 'Cancel request'), 8, true),
                       ('restore', t('استعادة', 'Restore'), 0, false),
                     ])
                       if (actions[key] == true)
@@ -1536,7 +1780,8 @@ class _RequestDetailState extends State<RequestDetail> {
                     try {
                       await widget.api.openAttachment(f['id']);
                     } catch (e) {
-                      if (context.mounted) TrackToast.error(context, e.toString());
+                      if (context.mounted)
+                        TrackToast.error(context, e.toString());
                     }
                   },
                 ),
@@ -1615,9 +1860,7 @@ class _RequestDetailState extends State<RequestDetail> {
                                 ].join(' · '),
                               ),
                               if ((event['note'] ?? '') != '')
-                                Text(
-                                  latinDigits(event['note'].toString()),
-                                ),
+                                Text(latinDigits(event['note'].toString())),
                             ],
                           ),
                         ),

@@ -262,21 +262,26 @@ export const unitSchema = z.object({
   symbol: z.string().trim().min(1).max(20),
   active: z.boolean().default(true),
 });
+export const selfProfileSchema = z.object({
+  name: z.string().trim().min(1).max(150),
+  username: z
+    .string()
+    .trim()
+    .min(3)
+    .max(80)
+    .regex(/^[a-zA-Z0-9._-]+$/)
+    .transform((v) => v.toLowerCase()),
+}).strict();
+
 export const userSchema = z
   .object({
     id: uuid.optional(),
-    name: z.string().trim().min(1).max(150),
+    name: selfProfileSchema.shape.name,
     email: z
       .email()
       .max(254)
       .transform((v) => v.toLowerCase()),
-    username: z
-      .string()
-      .trim()
-      .min(3)
-      .max(80)
-      .regex(/^[a-zA-Z0-9._-]+$/)
-      .transform((v) => v.toLowerCase()),
+    username: selfProfileSchema.shape.username,
     jobTitle: z.string().trim().min(1).max(150),
     whatsappCountryCode: z.enum(["+20", "+966"]).default("+966"),
     whatsappNumber: z

@@ -3,32 +3,28 @@ import 'api.dart';
 import 'track_widgets.dart';
 import 'section_labels.dart';
 
-Future<bool> prepareNavigation(
-  BuildContext context,
-  TrackApi api,
-  List<String> paths,
-) async {
-  final session = api.session;
-  try {
-    await Future.wait(paths.map(api.prepare));
-    return context.mounted &&
-        session == api.session &&
-        ModalRoute.of(context)?.isCurrent != false;
-  } catch (error) {
-    if (context.mounted && session == api.session) {
-      TrackToast.error(context, error.toString());
-    }
-    return false;
-  }
-}
-
 Future<void> chooseProject(
   BuildContext context,
   TrackApi api, {
   bool anchored = false,
 }) async {
-  final picker = _ProjectPicker(api: api, arabic: api.locale == 'ar');
-  final selected = await showModalBottomSheet<({String id, String name})>(
+  final selected = await pickProject(context, api, api.project.value);
+  if (selected != null && context.mounted) api.project.value = selected;
+}
+
+Future<({String id, String name})?> pickProject(
+  BuildContext context,
+  TrackApi api,
+  ({String id, String name}) initial, {
+  bool requireProject = false,
+}) {
+  final picker = _ProjectPicker(
+    api: api,
+    arabic: api.locale == 'ar',
+    initial: initial,
+    requireProject: requireProject,
+  );
+  return showModalBottomSheet<({String id, String name})>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -36,7 +32,6 @@ Future<void> chooseProject(
     barrierColor: Colors.black.withValues(alpha: .32),
     builder: (_) => _ProjectPickerSheet(child: picker),
   );
-  if (selected != null && context.mounted) api.project.value = selected;
 }
 
 class _ProjectPickerSheet extends StatelessWidget {
@@ -47,23 +42,31 @@ class _ProjectPickerSheet extends StatelessWidget {
     borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
     child: Material(
       color: trackSurface(context),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .72,
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: .25),
-                borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .47,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withValues(alpha: .25),
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-            ),
-            Expanded(child: child),
-          ],
+              Flexible(child: child),
+            ],
+          ),
         ),
       ),
     ),
@@ -71,9 +74,15 @@ class _ProjectPickerSheet extends StatelessWidget {
 }
 
 class _ProjectPicker extends StatefulWidget {
-  const _ProjectPicker({required this.api, required this.arabic});
+  const _ProjectPicker({
+    required this.api,
+    required this.arabic,
+    required this.initial,
+    required this.requireProject,
+  });
   final TrackApi api;
-  final bool arabic;
+  final bool arabic, requireProject;
+  final ({String id, String name}) initial;
   @override
   State<_ProjectPicker> createState() => _ProjectPickerState();
 }
@@ -86,8 +95,8 @@ class _ProjectPickerState extends State<_ProjectPicker> {
   @override
   void initState() {
     super.initState();
-    selectedId = widget.api.project.value.id;
-    selectedName = widget.api.project.value.name;
+    selectedId = widget.initial.id;
+    selectedName = widget.initial.name;
     load();
   }
 
@@ -166,7 +175,11 @@ class _ProjectPickerState extends State<_ProjectPicker> {
                   },
                 ),
                 Expanded(
-                  child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),
@@ -176,6 +189,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
     }
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 8),
@@ -197,16 +211,20 @@ class _ProjectPickerState extends State<_ProjectPicker> {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(13),
-                borderSide: BorderSide(color: scheme.primary.withValues(alpha: .65)),
+                borderSide: BorderSide(
+                  color: scheme.primary.withValues(alpha: .65),
+                ),
               ),
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
             ),
           ),
         ),
-        Expanded(
+        Flexible(
           child: ListView(
+            shrinkWrap: true,
             children: [
-              tile(widget.arabic ? 'كل المشاريع' : 'All projects', ''),
+              if (!widget.requireProject)
+                tile(widget.arabic ? 'كل المشاريع' : 'All projects', ''),
               for (final row in filtered)
                 tile(row['name'].toString(), row['id'].toString()),
               if (busy)
@@ -216,7 +234,11 @@ class _ProjectPickerState extends State<_ProjectPicker> {
                 ),
               if (issue != null)
                 ListTile(
-                  title: Text(widget.arabic ? 'تعذر تحميل المشاريع' : 'Could not load projects'),
+                  title: Text(
+                    widget.arabic
+                        ? 'تعذر تحميل المشاريع'
+                        : 'Could not load projects',
+                  ),
                   subtitle: Text(widget.arabic ? 'إعادة المحاولة' : 'Retry'),
                   onTap: load,
                 ),
@@ -256,11 +278,17 @@ class _ProjectPickerState extends State<_ProjectPicker> {
                       borderRadius: BorderRadius.circular(13),
                     ),
                   ),
-                  onPressed: () => setState(() {
-                    selectedId = '';
-                    selectedName = '';
-                  }),
-                  child: Text(widget.arabic ? 'إعادة ضبط' : 'Reset'),
+                  onPressed: widget.requireProject
+                      ? () => Navigator.pop(context)
+                      : () => setState(() {
+                          selectedId = '';
+                          selectedName = '';
+                        }),
+                  child: Text(
+                    widget.requireProject
+                        ? (widget.arabic ? 'إلغاء' : 'Cancel')
+                        : (widget.arabic ? 'إعادة ضبط' : 'Reset'),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -274,10 +302,12 @@ class _ProjectPickerState extends State<_ProjectPicker> {
                       borderRadius: BorderRadius.circular(13),
                     ),
                   ),
-                  onPressed: () => Navigator.pop(
-                    context,
-                    (id: selectedId, name: selectedName),
-                  ),
+                  onPressed: widget.requireProject && selectedId.isEmpty
+                      ? null
+                      : () => Navigator.pop(context, (
+                          id: selectedId,
+                          name: selectedName,
+                        )),
                   child: Text(widget.arabic ? 'تطبيق' : 'Apply'),
                 ),
               ),
@@ -302,6 +332,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
     this.back,
     this.afterChange,
     this.titleContent,
+    this.trailing,
     this.homeSummary,
     this.primary = false,
     this.selectable = true,
@@ -309,7 +340,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
   final TrackApi api;
   final ValueChanged<String>? onRequest;
   final String title;
-  final Widget? titleContent;
+  final Widget? titleContent, trailing;
   final bool home, primary, selectable;
   final Widget? homeSummary;
   final VoidCallback? back, afterChange, account, notifications;
@@ -318,11 +349,20 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
       Size.fromHeight(72 + (homeSummary == null ? 0 : 252));
   @override
   Widget build(BuildContext context) {
+    final night = Theme.of(context).brightness == Brightness.dark;
+    final badgeColor = night
+        ? const Color(0xff264972)
+        : const Color(0xffcce4ff);
+    final badgeInk = night ? const Color(0xffdbecff) : const Color(0xff134c93);
     Widget notificationButton() => notifications == null
         ? const SizedBox(width: 40)
         : Builder(
             builder: (anchor) => IconButton(
               tooltip: api.locale == 'ar' ? 'الإشعارات' : 'Notifications',
+              style: IconButton.styleFrom(
+                backgroundColor: badgeColor,
+                foregroundColor: badgeInk,
+              ),
               visualDensity: VisualDensity.compact,
               onPressed: () async {
                 final result = await anchoredPanel<String>(
@@ -356,19 +396,36 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
               CircleAvatar(
                 radius: 18,
                 backgroundColor: Colors.white.withValues(alpha: .18),
-                child: const Icon(Icons.person_rounded, size: 21),
+                child: const Icon(
+                  Icons.person_outline,
+                  size: 21,
+                  color: Colors.white,
+                ),
               ),
               const SizedBox(width: 8),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 96),
-                child: Text(
-                  title.trim().split(RegExp(r'\s+')).first,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      api.locale == 'ar' ? 'أهلا' : 'Hello',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w300,
+                      ),
+                    ),
+                    Text(
+                      title.trim().split(RegExp(r'\s+')).first,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -379,7 +436,9 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
 
     Widget projectControl() => Expanded(
       child: Center(
-        child: selectable ? projectPicker() : const SizedBox.shrink(),
+        child: selectable
+            ? projectPicker(badgeColor, badgeInk)
+            : const SizedBox.shrink(),
       ),
     );
 
@@ -405,13 +464,20 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
                     : [profileButton(), projectControl(), notificationButton()],
               ),
             )
-          : (titleContent ?? Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-            )),
-      actions: [if (!home && selectable) projectPicker()],
+          : (titleContent ??
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                )),
+      actions: [
+        if (!home && selectable) projectPicker(badgeColor, badgeInk),
+        if (trailing != null) trailing!,
+      ],
       bottom: homeSummary == null
           ? null
           : PreferredSize(
@@ -421,12 +487,18 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
-  Widget projectPicker() => ValueListenableBuilder(
+  Widget projectPicker(
+    Color badgeColor,
+    Color badgeInk,
+  ) => ValueListenableBuilder(
     valueListenable: api.project,
     builder: (ctx, value, _) => ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(ctx).width * .40),
       child: TextButton(
-        style: TextButton.styleFrom(foregroundColor: Colors.white),
+        style: TextButton.styleFrom(
+          backgroundColor: badgeColor,
+          foregroundColor: badgeInk,
+        ),
         onPressed: () async {
           final old = api.project.value.id;
           await chooseProject(ctx, api);
@@ -471,6 +543,7 @@ class _NotificationMenuState extends State<_NotificationMenu> {
       rethrow;
     }
   }
+
   Future<void> read([Map? item]) async {
     if (saving) return;
     setState(() => saving = true);

@@ -1,6 +1,8 @@
 import Flutter
 import AVFoundation
 import LocalAuthentication
+import PDFKit
+import WebKit
 import UIKit
 
 @main
@@ -62,6 +64,16 @@ import UIKit
             url.scheme == "https", url.host == "res.cloudinary.com"
       else { fail("Invalid attachment URL"); return }
       open(url)
+    case "previewDocument":
+      guard let html = args["html"] as? String, let title = args["title"] as? String,
+            let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+              .flatMap({ $0.windows }).first(where: { $0.isKeyWindow }),
+            var presenter = window.rootViewController else { fail("Unable to preview document"); return }
+      while let next = presenter.presentedViewController { presenter = next }
+      let preview = OrderPDFPreview(html: html, name: title, arabic: args["rtl"] as? Bool == true, result: result)
+      let nav = UINavigationController(rootViewController: preview)
+      nav.modalPresentationStyle = .fullScreen
+      presenter.present(nav, animated: true)
     case "printDocument":
       guard let text = args["text"] as? String else { fail("Missing document"); return }
       let printer = UIPrintInteractionController.shared
@@ -107,4 +119,108 @@ import UIKit
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     notificationPlayer = nil
   }
+}
+
+
+private final class LandscapeRenderer: UIPrintPageRenderer {
+  override var paperRect: CGRect { CGRect(x: 0, y: 0, width: 841.89, height: 595.28) }
+  override var printableRect: CGRect { paperRect.insetBy(dx: 30, dy: 28) }
+}
+
+private final class OrderPDFPreview: UIViewController, WKNavigationDelegate {
+  private let html: String
+  private let arabic: Bool
+  private let result: FlutterResult
+  private let web = WKWebView()
+  private let pdf = PDFView()
+  private let spinner = UIActivityIndicatorView(style: .medium)
+  private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  private var file: URL?
+
+  init(html: String, name: String, arabic: Bool, result: @escaping FlutterResult) {
+    self.html = html
+    self.arabic = arabic
+    self.result = result
+    super.init(nibName: nil, bundle: nil)
+    title = name
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+    navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
+    // Keep the formatting view laid out at the printable width throughout pagination.
+    web.frame = LandscapeRenderer().printableRect
+    view.addSubview(web)
+    pdf.frame = view.bounds
+    pdf.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    pdf.autoScales = true
+    view.addSubview(pdf)
+    spinner.center = view.center
+    spinner.autoresizingMask = [.flexibleLeftMargin,.flexibleRightMargin,.flexibleTopMargin,.flexibleBottomMargin]
+    view.addSubview(spinner)
+    spinner.startAnimating()
+    web.navigationDelegate = self
+    web.loadHTMLString(html, baseURL: nil)
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    webView.callAsyncJavaScript("await Promise.all([document.fonts.load('400 12px Track'), document.fonts.load('600 12px Track')]); await document.fonts.ready; return true", arguments: [:], in: nil, contentWorld: .page) { [weak self] outcome in
+      guard let self = self, self.parent != nil else { return }
+      switch outcome {
+      case .success: self.render(webView)
+      case .failure: self.failed()
+      }
+    }
+  }
+
+  private func render(_ webView: WKWebView) {
+    let renderer = LandscapeRenderer()
+    renderer.addPrintFormatter(webView.viewPrintFormatter(), startingAtPageAt: 0)
+    let count = renderer.numberOfPages
+    guard count > 0 else { failed(); return }
+    renderer.prepare(forDrawingPages: NSRange(location: 0, length: count))
+    let data = UIGraphicsPDFRenderer(bounds: renderer.paperRect).pdfData { ctx in
+      for i in 0..<count {
+        ctx.beginPage()
+        renderer.drawPage(at: i, in: renderer.paperRect)
+        let page = "\(i + 1) / \(count)" as NSString
+        page.draw(at: CGPoint(x: 32, y: renderer.paperRect.height - 21), withAttributes: [.font:UIFont(name: arabic ? "IBMPlexSansArabic" : "IBMPlexSans", size: 9) ?? UIFont.systemFont(ofSize: 9),.foregroundColor: UIColor.black])
+      }
+    }
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let name = (title ?? "BEYOND TRACK").replacingOccurrences(of: "/", with: "-")
+      let url = folder.appendingPathComponent(name + ".pdf")
+      try data.write(to: url, options: .atomic)
+      guard let document = PDFDocument(data: data) else { failed(); return }
+      file = url
+      pdf.document = document
+      pdf.autoScales = true
+      spinner.stopAnimating()
+      web.removeFromSuperview()
+      navigationItem.rightBarButtonItems = [
+        UIBarButtonItem(title: arabic ? "مشاركة" : "Share", style: .plain, target: self, action: #selector(share(_:))),
+        UIBarButtonItem(title: arabic ? "حفظ" : "Save", style: .plain, target: self, action: #selector(save))]
+    } catch { failed() }
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed() }
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed() }
+  private func failed() {
+    dismiss(animated: true) { self.result(FlutterError(code: "pdf_error", message: self.arabic ? "تعذر إعداد الملف" : "Unable to prepare PDF", details: nil)) }
+  }
+  @objc private func save() {
+    guard let file = file else { return }
+    present(UIDocumentPickerViewController(forExporting: [file], asCopy: true), animated: true)
+  }
+  @objc private func share(_ button: UIBarButtonItem) {
+    guard let file = file else { return }
+    let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    sheet.popoverPresentationController?.barButtonItem = button
+    present(sheet, animated: true)
+  }
+  @objc private func close() { dismiss(animated: true) { self.result(nil) } }
+  deinit { try? FileManager.default.removeItem(at: folder) }
 }
