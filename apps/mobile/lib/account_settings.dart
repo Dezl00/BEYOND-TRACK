@@ -65,7 +65,6 @@ class _AccountSettingsState extends State<AccountSettings> {
         settings = {
           'otpRequired': s['otp_required'],
           'defaultTheme': s['default_theme'],
-          'digits': s['digits'],
           'readNotificationDays': s['read_notification_days'],
           'whatsappEnabled': s['whatsapp_enabled'],
         };
@@ -110,7 +109,7 @@ class _AccountSettingsState extends State<AccountSettings> {
     await widget.api.call('/api/commands', {
       'command': system ? 'settings' : 'preferences',
       'data': system
-          ? {...settings, 'policies': policies}
+          ? {...settings, 'digits': 0, 'policies': policies}
           : {'otpEnabled': otp, 'preferences': policies},
     });
     if (mounted) {
@@ -142,11 +141,6 @@ class _AccountSettingsState extends State<AccountSettings> {
           ),
         if (ready) ...[
           if (system) ...[
-            toggle(
-              t('الأرقام العربية', 'Arabic numerals'),
-              settings['digits'] == 1,
-              (v) => setState(() => settings['digits'] = v ? 1 : 0),
-            ),
             toggle(
               t('تفعيل واتساب', 'Enable WhatsApp'),
               settings['whatsappEnabled'],

@@ -51,6 +51,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
 
   late final devicePush = DeviceNotifications(api);
   bool pushEnabled = false, pushBusy = false;
+  bool pushSoundWarningShown = false;
   Future<void> restorePush() async {
     final user = profile?['id'], session = api.session;
     if (!mounted ||
@@ -63,12 +64,34 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       final enabled = await api.storage.read(key: 'notify:$user') != '0';
       if (!mounted || session != api.session) return;
       final authorized = enabled && await devicePush.authorized();
+      final soundEnabled = !authorized ||
+          defaultTargetPlatform != TargetPlatform.iOS ||
+          await devicePush.soundEnabled();
       if (authorized)
         await devicePush.update(user, true, requestPermission: false);
-      if (mounted && session == api.session)
+      if (mounted && session == api.session) {
         setState(() {
           pushEnabled = authorized;
         });
+        if (enabled &&
+            authorized &&
+            !soundEnabled &&
+            !pushSoundWarningShown) {
+          pushSoundWarningShown = true;
+          final target = toastContext;
+          if (target != null) {
+            TrackToast.info(
+              target,
+              t(
+                'فعّل تنبيهات وصوت الإشعارات للتطبيق من إعدادات iPhone',
+                'Enable alerts and notification sounds for this app in iPhone Settings',
+              ),
+              actionLabel: t('الإعدادات', 'Settings'),
+              onAction: devicePush.openSettings,
+            );
+          }
+        }
+      }
     } catch (e) {
       if (mounted && session == api.session) {
         setState(() {
@@ -91,14 +114,22 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       await devicePush.update(profile!['id'], value);
       if (mounted && session == api.session)
         setState(() => pushEnabled = value);
-    } on NotificationPermissionDenied {
+    } on NotificationPermissionDenied catch (error) {
       if (mounted && session == api.session) {
         setState(() => pushEnabled = false);
         final target = toastContext;
         if (target != null)
           TrackToast.error(
             target,
-            t('يحتاج التطبيق إلى إذن الإشعارات', 'Notification permission is required'),
+            error.soundDisabled
+                ? t(
+                    'فعّل تنبيهات وصوت الإشعارات للتطبيق من إعدادات iPhone',
+                    'Enable alerts and notification sounds for this app in iPhone Settings',
+                  )
+                : t(
+                    'يحتاج التطبيق إلى إذن الإشعارات',
+                    'Notification permission is required',
+                  ),
             actionLabel: t('الإعدادات', 'Settings'),
             onAction: devicePush.openSettings,
           );
@@ -140,17 +171,25 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             .setForegroundNotificationPresentationOptions(
           alert: false,
           badge: false,
-          sound: true,
+          sound: false,
         );
       }
-      foregroundMessage = FirebaseMessaging.onMessage.listen((message) {
+      foregroundMessage = FirebaseMessaging.onMessage.listen((message) async {
         if (locked || profile == null || !pushEnabled) return;
         final title = message.notification?.title;
         if (title == null) return;
-        if (defaultTargetPlatform == TargetPlatform.android) {
-          const MethodChannel(
-            'online.beyondtrack.app/device',
-          ).invokeMethod<void>('foregroundTone');
+        final soundAllowed = defaultTargetPlatform != TargetPlatform.iOS ||
+            await devicePush.soundEnabled();
+        if (soundAllowed &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS)) {
+          try {
+            await const MethodChannel(
+              'online.beyondtrack.app/device',
+            ).invokeMethod<void>('foregroundTone');
+          } catch (_) {
+            // Keep the in-app notification visible if native audio is unavailable.
+          }
         }
         final target = toastContext;
         if (target != null)

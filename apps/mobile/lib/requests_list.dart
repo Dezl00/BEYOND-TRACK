@@ -4,6 +4,13 @@ import 'track_widgets.dart';
 import 'section_labels.dart';
 import 'sections.dart' show sectionPath;
 
+typedef _DateFilter = ({String preset, DateTime? from, DateTime? to});
+
+DateTime _riyadhToday() {
+  final now = DateTime.now().toUtc().add(const Duration(hours: 3));
+  return DateTime(now.year, now.month, now.day);
+}
+
 class RequestsList extends StatefulWidget {
   const RequestsList({
     super.key,
@@ -32,6 +39,7 @@ class _RequestsListState extends State<RequestsList> {
   bool busy = false;
   int generation = 0;
   String t(String ar, String en) => widget.arabic ? ar : en;
+
   @override
   void initState() {
     super.initState();
@@ -40,11 +48,13 @@ class _RequestsListState extends State<RequestsList> {
   }
 
   void changed() => load(reset: true);
+
   @override
   void didUpdateWidget(RequestsList old) {
     super.didUpdateWidget(old);
-    if (!old.active && widget.active && (rows.isEmpty || next == null))
+    if (!old.active && widget.active && (rows.isEmpty || next == null)) {
       load(reset: true);
+    }
   }
 
   @override
@@ -75,8 +85,9 @@ class _RequestsListState extends State<RequestsList> {
       if (!mounted || version != generation) return;
       setState(() {
         if (reset) rows.clear();
-        if (data['statuses'] is List)
+        if (data['statuses'] is List) {
           statuses = List<int>.from(data['statuses']);
+        }
         rows.addAll((data['items'] as List).cast<Map>());
         next = data['next'];
       });
@@ -111,52 +122,74 @@ class _RequestsListState extends State<RequestsList> {
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 
-  void selectPreset(String preset) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    DateTime? from;
-    if (preset == 'week') {
-      from = today.subtract(const Duration(days: 6));
-    } else if (preset == 'month') {
-      final month = DateTime(today.year, today.month - 1, 1);
-      final lastDay = DateTime(month.year, month.month + 1, 0).day;
-      from = DateTime(
-        month.year,
-        month.month,
-        today.day.clamp(1, lastDay).toInt(),
-      );
-    }
-    setState(() {
-      datePreset = preset;
-      fromDate = from;
-      toDate = preset == 'all' ? null : today;
-    });
-    load(reset: true);
-  }
-
-  Future<void> chooseCustomRange() async {
-    final now = DateTime.now();
-    final initialEnd = toDate ?? DateTime(now.year, now.month, now.day);
-    final initialStart =
-        fromDate ?? initialEnd.subtract(const Duration(days: 6));
-    final range = await showModalBottomSheet<(DateTime, DateTime)>(
+  Future<void> chooseDateFilter() async {
+    final result = await showModalBottomSheet<_DateFilter>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _CustomDateRangeSheet(
+      barrierColor: Colors.black.withValues(alpha: .32),
+      builder: (_) => _RequestDateFilterSheet(
         arabic: widget.arabic,
-        start: initialStart,
-        end: initialEnd,
+        preset: datePreset,
+        from: fromDate,
+        to: toDate,
       ),
     );
-    if (range == null || !mounted) return;
+    if (result == null || !mounted) return;
     setState(() {
-      datePreset = 'custom';
-      fromDate = range.$1;
-      toDate = range.$2;
+      datePreset = result.preset;
+      fromDate = result.from;
+      toDate = result.to;
     });
     load(reset: true);
+  }
+
+  Widget dateFilterButton(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = datePreset != 'all';
+    return Tooltip(
+      message: t('فلترة حسب التاريخ', 'Filter by date'),
+      child: Material(
+        color: trackSurface(context),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: chooseDateFilter,
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: scheme.outlineVariant, width: .8),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(
+                  Icons.tune_rounded,
+                  size: 19,
+                  color: selected ? trackBlue : scheme.onSurfaceVariant,
+                ),
+                if (selected)
+                  PositionedDirectional(
+                    top: 7,
+                    end: 7,
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(
+                        color: trackBlue,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -166,16 +199,25 @@ class _RequestsListState extends State<RequestsList> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 96),
       children: [
-        LiveSearch(
-          initialQuery: query,
-          label: t('بحث في الطلبات', 'Search requests'),
-          changed: (v) {
-            query = v;
-            rows.clear();
-            next = null;
-            load(reset: true);
-          },
+        Row(
+          children: [
+            Expanded(
+              child: LiveSearch(
+                initialQuery: query,
+                label: t('بحث في الطلبات', 'Search requests'),
+                changed: (v) {
+                  query = v;
+                  rows.clear();
+                  next = null;
+                  load(reset: true);
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            dateFilterButton(context),
+          ],
         ),
+        const SizedBox(height: 12),
         StatusTabs(
           statuses: statuses,
           value: status,
@@ -187,40 +229,8 @@ class _RequestsListState extends State<RequestsList> {
             load(reset: true);
           },
         ),
-        const SizedBox(height: 10),
-        RequestDateFilters(
-          arabic: widget.arabic,
-          selected: datePreset,
-          rangeLabel: fromDate != null && toDate != null
-              ? '${displayDate(context, _dateOnly(fromDate!))} – ${displayDate(context, _dateOnly(toDate!))}'
-              : '',
-          onPreset: selectPreset,
-          onCustom: chooseCustomRange,
-        ),
         const SizedBox(height: 16),
-        for (final item in rows)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              tileColor: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: .05),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              title: Text(item['number']),
-              subtitle: Text(item['project_name']),
-              trailing: SizedBox(
-                width: 116,
-                child: StatusBadge(
-                  item['status'],
-                  widget.arabic,
-                  compact: true,
-                ),
-              ),
-              onTap: () => widget.open(item['id']),
-            ),
-          ),
+        for (final item in rows) requestRow(context, item),
         if (!busy && error.isNotEmpty)
           TextButton(
             onPressed: () => load(reset: rows.isEmpty),
@@ -236,24 +246,131 @@ class _RequestsListState extends State<RequestsList> {
       ],
     ),
   );
+
+  Widget requestRow(BuildContext context, Map item) {
+    final scheme = Theme.of(context).colorScheme;
+    final narrow = MediaQuery.sizeOf(context).width < 370;
+    final arrow = Directionality.of(context) == TextDirection.rtl
+        ? Icons.chevron_left_rounded
+        : Icons.chevron_right_rounded;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: trackSurface(context),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(15),
+          side: BorderSide(color: scheme.outlineVariant, width: .8),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => widget.open(item['id']),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 8, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        latinDigits(item['number'].toString()),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.2,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        (item['created_by_name'] ?? '').toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.2,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 7),
+                SizedBox(
+                  width: narrow ? 58 : 68,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        t('التاريخ', 'Date'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        displayDate(context, item['created_at']),
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 10, height: 1.15),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 7),
+                SizedBox(
+                  width: narrow ? 102 : 116,
+                  child: StatusBadge(
+                    item['status'] is int ? item['status'] as int : null,
+                    widget.arabic,
+                    compact: true,
+                  ),
+                ),
+                Icon(arrow, size: 19, color: scheme.onSurfaceVariant),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _CustomDateRangeSheet extends StatefulWidget {
-  const _CustomDateRangeSheet({
+class _RequestDateFilterSheet extends StatefulWidget {
+  const _RequestDateFilterSheet({
     required this.arabic,
-    required this.start,
-    required this.end,
+    required this.preset,
+    required this.from,
+    required this.to,
   });
   final bool arabic;
-  final DateTime start, end;
+  final String preset;
+  final DateTime? from, to;
   @override
-  State<_CustomDateRangeSheet> createState() => _CustomDateRangeSheetState();
+  State<_RequestDateFilterSheet> createState() =>
+      _RequestDateFilterSheetState();
 }
 
-class _CustomDateRangeSheetState extends State<_CustomDateRangeSheet> {
-  late DateTime from = widget.start;
-  late DateTime to = widget.end;
+class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
+  late String preset = widget.preset;
+  late DateTime from =
+      widget.from ?? _riyadhToday().subtract(const Duration(days: 6));
+  late DateTime to = widget.to ?? _riyadhToday();
   String t(String ar, String en) => widget.arabic ? ar : en;
+
+  static const presets = ['all', 'today', 'week', 'month', 'custom'];
+  String label(String value) => switch (value) {
+    'all' => t('كل الطلبات', 'Any time'),
+    'today' => t('اليوم', 'Today'),
+    'week' => t('آخر 7 أيام', 'Last 7 days'),
+    'month' => t('آخر 30 يومًا', 'Last 30 days'),
+    _ => t('فترة مخصصة', 'Custom range'),
+  };
 
   Future<void> choose(bool isStart) async {
     final picked = await selectWheelDate(
@@ -278,13 +395,12 @@ class _CustomDateRangeSheetState extends State<_CustomDateRangeSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final loc = MaterialLocalizations.of(context);
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
       child: Material(
-        color: theme.colorScheme.surface,
+        color: trackSurface(context),
         child: SizedBox(
-          height: 330 + MediaQuery.paddingOf(context).bottom,
+          height: MediaQuery.sizeOf(context).height * .82,
           child: Column(
             children: [
               const SizedBox(height: 10),
@@ -297,13 +413,13 @@ class _CustomDateRangeSheetState extends State<_CustomDateRangeSheet> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 12, 4),
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 12, 8),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
-                        t('فترة مخصصة', 'Custom date range'),
-                        style: theme.textTheme.titleLarge?.copyWith(
+                        t('فلترة الطلبات حسب التاريخ', 'Filter requests by date'),
+                        style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -315,39 +431,142 @@ class _CustomDateRangeSheetState extends State<_CustomDateRangeSheet> {
                   ],
                 ),
               ),
-              _rangeTile(
-                context,
-                title: t('من', 'From'),
-                date: loc.formatMediumDate(from),
-                onTap: () => choose(true),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  children: [
+                    for (final option in presets)
+                      _radioTile(
+                        context,
+                        title: label(option),
+                        selected: preset == option,
+                        onTap: () => setState(() => preset = option),
+                      ),
+                    if (preset == 'custom') ...[
+                      _rangeTile(
+                        context,
+                        title: t('من', 'From'),
+                        date: displayDate(context, _dateOnly(from)),
+                        onTap: () => choose(true),
+                      ),
+                      _rangeTile(
+                        context,
+                        title: t('إلى', 'To'),
+                        date: displayDate(context, _dateOnly(to)),
+                        onTap: () => choose(false),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              _rangeTile(
-                context,
-                title: t('إلى', 'To'),
-                date: loc.formatMediumDate(to),
-                onTap: () => choose(false),
-              ),
-              const Spacer(),
               Padding(
-                padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: trackBlue,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: theme.colorScheme.onSurface
+                              .withValues(alpha: .07),
+                          foregroundColor: theme.colorScheme.onSurface,
+                          side: BorderSide.none,
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(
+                          context,
+                          (preset: 'all', from: null, to: null),
+                        ),
+                        child: Text(t('إعادة ضبط', 'Reset')),
                       ),
                     ),
-                    onPressed: () => Navigator.pop(context, (from, to)),
-                    child: Text(t('اختيار الفترة', 'Apply date range')),
-                  ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: trackBlue,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
+                        onPressed: () {
+                          final today = _riyadhToday();
+                          final range = switch (preset) {
+                            'today' => (from: today, to: today),
+                            'week' => (
+                              from: today.subtract(const Duration(days: 6)),
+                              to: today,
+                            ),
+                            'month' => (
+                              from: today.subtract(const Duration(days: 29)),
+                              to: today,
+                            ),
+                            'custom' => (from: from, to: to),
+                            _ => (from: null, to: null),
+                          };
+                          Navigator.pop(
+                            context,
+                            (preset: preset, from: range.from, to: range.to),
+                          );
+                        },
+                        child: Text(t('تطبيق', 'Apply')),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               SizedBox(height: MediaQuery.paddingOf(context).bottom),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _radioTile(
+    BuildContext context, {
+    required String title,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Material(
+        color: selected
+            ? scheme.primary.withValues(alpha: .07)
+            : trackSurface(context),
+        borderRadius: BorderRadius.circular(13),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(13),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 46),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(
+                color: selected ? scheme.primary : scheme.outlineVariant,
+                width: selected ? 1.1 : .7,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 20,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(title, style: const TextStyle(fontSize: 13))),
+              ],
+            ),
           ),
         ),
       ),
@@ -360,16 +579,20 @@ class _CustomDateRangeSheetState extends State<_CustomDateRangeSheet> {
     required String date,
     required VoidCallback onTap,
   }) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+    padding: const EdgeInsets.symmetric(vertical: 4),
     child: Material(
-      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .045),
-      borderRadius: BorderRadius.circular(14),
+      color: trackSurface(context),
+      borderRadius: BorderRadius.circular(12),
       child: ListTile(
+        dense: true,
         title: Text(title),
         subtitle: Text(date),
         trailing: const Icon(Icons.calendar_month_outlined),
         onTap: onTap,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+          borderRadius: BorderRadius.circular(12),
+        ),
       ),
     ),
   );

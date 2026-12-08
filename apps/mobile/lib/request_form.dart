@@ -125,6 +125,8 @@ class _RequestFormState extends State<RequestForm> {
                     final m = await showModalBottomSheet<Map>(
                       context: context,
                       isScrollControlled: true,
+                      backgroundColor: trackSurface(context),
+                      surfaceTintColor: Colors.transparent,
                       builder: (_) => ResourceLookup(
                         api: widget.api,
                         resource: 'materials',

@@ -56,8 +56,8 @@ Future<void> printDocument(
   try {
     api.pickingFile = true;
     await documents.invokeMethod('printDocument', {
-      'title': title,
-      'text': [title, ...lines].join('\n'),
+      'title': latinDigits(title),
+      'text': latinDigits([title, ...lines].join('\n')),
       'rtl': api.locale == 'ar',
     });
   } catch (e) {
@@ -122,7 +122,7 @@ class _ImportBoqState extends State<ImportBoq> {
         }
         if (file == null || !mounted) return;
         if (await file.length() > 4 * 1024 * 1024)
-          throw StateError(t('الحد الأقصى ٤ ميغابايت', 'Maximum 4 MB'));
+          throw StateError(t('الحد الأقصى 4 ميغابايت', 'Maximum 4 MB'));
         req.files.add(
           http.MultipartFile.fromBytes(
             'file',

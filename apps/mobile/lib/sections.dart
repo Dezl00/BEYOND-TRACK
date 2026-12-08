@@ -563,7 +563,9 @@ class _SectionPageState extends State<SectionPage> {
         r['type'],
         title,
       );
-    return (r['number'] ?? r['name'] ?? r['code'] ?? title).toString();
+    return latinDigits(
+      (r['number'] ?? r['name'] ?? r['code'] ?? title).toString(),
+    );
   }
 
   Iterable<Widget> fields(Map row) sync* {
@@ -595,7 +597,7 @@ class _SectionPageState extends State<SectionPage> {
         subtitle: Text(
           value is bool
               ? (value ? t('نعم', 'Yes') : t('لا', 'No'))
-              : value.toString(),
+              : latinDigits(value.toString()),
         ),
       );
     }
@@ -761,12 +763,14 @@ class _SectionPageState extends State<SectionPage> {
             if (keyName == 'audit') row['user_name'],
             if (keyName == 'notifications') row['number'],
             if (report)
-              t('المطلوب', 'Requested') + ' ' + row['requested'].toString(),
+              t('المطلوب', 'Requested') +
+                  ' ' +
+                  latinDigits(row['requested'].toString()),
           ].where((v) => v != null && v != '').join(' · ');
           return ListTile(
             leading: Icon(sectionIcons[keyName]),
             title: Text(rowTitle(row)),
-            subtitle: subtitle.isEmpty ? null : Text(subtitle),
+            subtitle: subtitle.isEmpty ? null : Text(latinDigits(subtitle)),
             trailing: row['status'] is int
                 ? SizedBox(
                     width: 112,
@@ -826,10 +830,10 @@ class _RequestDetailState extends State<RequestDetail> {
   bool submitting = false;
   final olderEvents = <Map>[];
   String? olderCursor;
-  bool loadingHistory = false, loadedHistory = false;
+  bool loadingHistory = false, loadedHistory = false, showAllHistory = false;
   int historyVersion = 0;
-  Future<void> moreHistory(String cursor) async {
-    if (loadingHistory) return;
+  Future<bool> moreHistory(String cursor) async {
+    if (loadingHistory) return false;
     final version = historyVersion;
     setState(() => loadingHistory = true);
     try {
@@ -842,8 +846,10 @@ class _RequestDetailState extends State<RequestDetail> {
           loadedHistory = true;
           olderCursor = page['history']['next'];
         });
+      return true;
     } catch (e) {
       if (mounted) TrackToast.error(context, e.toString());
+      return false;
     } finally {
       if (mounted && version == historyVersion)
         setState(() => loadingHistory = false);
@@ -869,6 +875,7 @@ class _RequestDetailState extends State<RequestDetail> {
     olderEvents.clear();
     loadedHistory = false;
     olderCursor = null;
+    showAllHistory = false;
     historyVersion++;
     loadingHistory = false;
     record = fetch(force: true);
@@ -889,7 +896,9 @@ class _RequestDetailState extends State<RequestDetail> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('${request['number']} · ${status(target)}'),
+              Text(
+                '${latinDigits(request['number'].toString())} · ${status(target)}',
+              ),
               if (needsReason)
                 TextField(
                   maxLength: 1000,
@@ -939,6 +948,7 @@ class _RequestDetailState extends State<RequestDetail> {
           olderEvents.clear();
           loadedHistory = false;
           olderCursor = null;
+          showAllHistory = false;
           historyVersion++;
           loadingHistory = false;
           record = fetch(force: true);
@@ -946,13 +956,380 @@ class _RequestDetailState extends State<RequestDetail> {
     }
   }
 
+  Future<void> toggleHistory(Map request) async {
+    if (showAllHistory) {
+      setState(() {
+        showAllHistory = false;
+        loadingHistory = false;
+        historyVersion++;
+      });
+      return;
+    }
+    setState(() => showAllHistory = true);
+    final version = historyVersion;
+    var cursor = loadedHistory
+        ? olderCursor
+        : request['history']['next'] as String?;
+    while (cursor != null && mounted && version == historyVersion) {
+      if (!await moreHistory(cursor)) break;
+      if (!mounted || version != historyVersion) break;
+      cursor = olderCursor;
+    }
+  }
+
+  int? approvedTarget(dynamic status) => {12: 1, 13: 1, 15: 2, 5: 16}[status];
+
+  Widget _quickRequestAction({
+    required BuildContext context,
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) {
+    if (MediaQuery.sizeOf(context).width < 390) {
+      return IconButton(
+        tooltip: label,
+        visualDensity: VisualDensity.compact,
+        onPressed: onPressed,
+        icon: Icon(icon, size: 19),
+      );
+    }
+    return TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: Theme.of(context).colorScheme.primary,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        minimumSize: const Size(0, 40),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      onPressed: onPressed,
+      icon: Icon(icon, size: 16),
+      label: Text(label, style: const TextStyle(fontSize: 11)),
+    );
+  }
+
+  Future<void> openOperation(Map request, String action, String label) async {
+    if (submitting) return;
+    final originalProject = widget.api.project.value.id;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => RequestOperation(
+          api: widget.api,
+          request: request,
+          action: action,
+          title: label,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (originalProject != widget.api.project.value.id) {
+      (widget.close ?? () => Navigator.maybePop(context))();
+    } else if (saved == true) {
+      refresh();
+    }
+  }
+
+  Future<void> printRequest(Map request) => printDocument(
+    context,
+    widget.api,
+    latinDigits(request['number'].toString()),
+    [
+      '${t('المشروع', 'Project')}: ${request['project_name'] ?? '—'}',
+      '${t('مقدم الطلب', 'Requested by')}: ${request['created_by_name'] ?? '—'}',
+      '${t('تاريخ الإنشاء', 'Created')}: ${displayDate(context, request['created_at'], time: true)}',
+      '${t('تاريخ الحاجة', 'Required by')}: ${request['required_by'] == null ? '—' : displayDate(context, request['required_by'])}',
+      '${t('الوصف', 'Description')}: ${request['notes'] ?? '—'}',
+      for (var i = 0; i < (request['lines'] as List).length; i++)
+        '${latinDigits((i + 1).toString())}. ${request['lines'][i]['material_name']} · ${quantityText(request['lines'][i]['quantity'])} ${request['lines'][i]['unit_name'] ?? ''}',
+      for (final event in request['history']['items'] as List)
+        [
+          status(event['to_status']),
+          event['user_name'],
+          displayDate(context, event['created_at'], time: true),
+          event['note'],
+        ].where((value) => value != null && value != '').join(' · '),
+    ],
+  );
+
+  Widget detailLine(
+    BuildContext context,
+    String label,
+    String value, {
+    bool last = false,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final labelWidth = MediaQuery.sizeOf(context).width < 370 ? 98.0 : 112.0;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 13),
+      decoration: last
+          ? null
+          : BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: scheme.outlineVariant.withValues(alpha: .55),
+                  width: .55,
+                ),
+              ),
+            ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: labelWidth,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: scheme.onSurfaceVariant,
+                fontSize: 12,
+                height: 1.35,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              latinDigits(value),
+              style: const TextStyle(fontSize: 13, height: 1.4),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  TableRow materialRow(BuildContext context, Map line, int index) {
+    final scheme = Theme.of(context).colorScheme;
+    return TableRow(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: .42),
+            width: .55,
+          ),
+        ),
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(4, 10, 8, 10),
+          child: Text(
+            latinDigits('${index + 1}'),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(4, 10, 8, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(latinDigits((line['material_name'] ?? '').toString())),
+              if ((line['notes'] ?? '') != '')
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(
+                    latinDigits(line['notes'].toString()),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(2, 10, 2, 10),
+          child: Text(
+            quantityText(line['quantity']),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(2, 10, 2, 10),
+          child: Text(
+            latinDigits((line['unit_name'] ?? '').toString()),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget stickyActions(BuildContext context, Map request, Map actions) {
+    String? primaryAction, primaryLabel;
+    int? primaryTarget;
+    if (actions['overage'] == true) {
+      primaryAction = 'overage';
+      primaryLabel = t('اعتماد التجاوز', 'Approve overage');
+    } else if (actions['approvePricing'] == true) {
+      primaryAction = 'approvePricing';
+      primaryLabel = t('اعتماد التسعير', 'Approve pricing');
+      primaryTarget = 11;
+    } else if (actions['approve'] == true &&
+        approvedTarget(request['status']) != null) {
+      primaryAction = 'approve';
+      primaryLabel = t('موافقة', 'Approve');
+      primaryTarget = approvedTarget(request['status']);
+    }
+    final reject = actions['reject'] == true;
+    if (primaryAction == null && !reject) return const SizedBox.shrink();
+
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final greenBackground = dark
+        ? const Color(0xff183a26)
+        : const Color(0xffd9f5df);
+    final greenForeground = dark
+        ? const Color(0xff91e2a6)
+        : const Color(0xff159447);
+    final redBackground = dark
+        ? const Color(0xff421f23)
+        : const Color(0xffffdcdc);
+    final redForeground = dark
+        ? const Color(0xffffa4a4)
+        : const Color(0xffd93636);
+    Widget actionButton({
+      required String label,
+      required IconData icon,
+      required Color background,
+      required Color foreground,
+      required VoidCallback? onPressed,
+    }) => FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: background,
+        foregroundColor: foreground,
+        minimumSize: const Size.fromHeight(48),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      onPressed: onPressed,
+      icon: Icon(icon, size: 18),
+      label: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: trackSurface(context),
+        border: Border(
+          top: BorderSide(
+            color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .55),
+            width: .6,
+          ),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 9, 16, 8),
+          child: Row(
+            children: [
+              if (primaryAction != null)
+                Expanded(
+                  child: actionButton(
+                    label: primaryLabel!,
+                    icon: Icons.check_circle_rounded,
+                    background: greenBackground,
+                    foreground: greenForeground,
+                    onPressed: submitting
+                        ? null
+                        : () {
+                            if (primaryAction == 'overage') {
+                              openOperation(
+                                request,
+                                'overage',
+                                primaryLabel!,
+                              );
+                            } else {
+                              transition(
+                                request,
+                                primaryLabel!,
+                                primaryTarget!,
+                                false,
+                              );
+                            }
+                          },
+                  ),
+                ),
+              if (primaryAction != null && reject) const SizedBox(width: 10),
+              if (reject)
+                Expanded(
+                  child: actionButton(
+                    label: t('رفض', 'Reject'),
+                    icon: Icons.cancel_rounded,
+                    background: redBackground,
+                    foreground: redForeground,
+                    onPressed: submitting
+                        ? null
+                        : () => transition(
+                            request,
+                            t('رفض', 'Reject'),
+                            7,
+                            true,
+                          ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: TrackHeader(
-      api: widget.api,
-      title: t('تفاصيل الطلب', 'Request details'),
-      back: widget.close,
-      afterChange: widget.close ?? () => Navigator.maybePop(context),
+    backgroundColor: trackSurface(context),
+    appBar: PreferredSize(
+      preferredSize: const Size.fromHeight(72),
+      child: FutureBuilder<Map<String, dynamic>>(
+        future: record,
+        initialData: widget.api.snapshot('/api$path'),
+        builder: (ctx, state) {
+          final request = state.data;
+          final number = request?['number']?.toString() ??
+              t('تفاصيل الطلب', 'Request details');
+          return TrackHeader(
+            api: widget.api,
+            title: number,
+            selectable: false,
+            back: widget.close,
+            titleContent: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    latinDigits(number),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: t('طباعة الطلب', 'Print request'),
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.print_outlined),
+                  onPressed: request == null ? null : () => printRequest(request),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+    bottomNavigationBar: FutureBuilder<Map<String, dynamic>>(
+      future: record,
+      initialData: widget.api.snapshot('/api$path'),
+      builder: (ctx, state) => state.hasData
+          ? stickyActions(
+              ctx,
+              state.requireData,
+              state.requireData['actions'] as Map,
+            )
+          : const SizedBox.shrink(),
     ),
     body: FutureBuilder<Map<String, dynamic>>(
       future: record,
@@ -972,9 +1349,9 @@ class _RequestDetailState extends State<RequestDetail> {
           );
         if (!s.hasData) return const SizedBox.shrink();
         final r = s.requireData, actions = r['actions'] as Map;
-        final history = [...r['history']['items'], ...olderEvents];
+        final history = [...(r['history']['items'] as List), ...olderEvents];
         final cursor = loadedHistory ? olderCursor : r['history']['next'];
-        final approved = {12: 1, 13: 1, 15: 2, 5: 16}[r['status']];
+        final visibleHistory = showAllHistory ? history : history.take(2);
         return RefreshIndicator(
           onRefresh: () async {
             refresh();
@@ -983,242 +1360,173 @@ class _RequestDetailState extends State<RequestDetail> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: trackBlue.withValues(alpha: .09),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            r['number'].toString(),
-                            style: Theme.of(ctx).textTheme.headlineSmall,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: t('طباعة الطلب', 'Print request'),
-                          icon: const Icon(Icons.print_outlined),
-                          onPressed: () => printDocument(
-                            context,
-                            widget.api,
-                            r['number'].toString(),
-                            [
-                              r['project_name'] ?? '',
-                              status(r['status']),
-                              r['notes'] ?? '',
-                              for (final l in r['lines'])
-                                [
-                                      l['material_name'],
-                                      quantityText(l['quantity']),
-                                      l['unit_name'],
-                                      l['notes'],
-                                    ]
-                                    .where((v) => v != null && v != '')
-                                    .join(' · '),
-                              for (final h in history)
-                                [
-                                      status(h['to_status']),
-                                      h['user_name'],
-                                      displayDate(
-                                        ctx,
-                                        h['created_at'],
-                                        time: true,
-                                      ),
-                                      h['note'],
-                                    ]
-                                    .where((v) => v != null && v != '')
-                                    .join(' · '),
-                            ],
-                          ),
-                        ),
-                      ],
+              Row(
+                children: [
+                  SizedBox(
+                    width: MediaQuery.sizeOf(ctx).width < 370 ? 112 : 128,
+                    child: StatusBadge(
+                      r['status'] is int ? r['status'] as int : null,
+                      widget.api.locale == 'ar',
+                      compact: true,
                     ),
-                    StatusBadge(r['status'], widget.api.locale == 'ar'),
-                    const SizedBox(height: 10),
-                    for (final (icon, value) in [
-                      (Icons.domain_outlined, r['project_name']),
-                      (Icons.person_outline, r['created_by_name']),
-                      (
-                        Icons.schedule,
-                        r['created_at'] == null
-                            ? null
-                            : displayDate(ctx, r['created_at'], time: true),
-                      ),
-                      (
-                        Icons.event_available_outlined,
-                        r['required_by'] == null
-                            ? null
-                            : t('تاريخ الحاجة', 'Required by') +
-                                  ' · ' +
-                                  r['required_by'].toString(),
-                      ),
-                    ])
-                      if (value != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Row(
-                            children: [
-                              Icon(icon, size: 16),
-                              const SizedBox(width: 7),
-                              Expanded(child: Text(value.toString())),
-                            ],
-                          ),
-                        ),
-                    if ((r['notes'] ?? '') != '')
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text(r['notes']),
-                      ),
-                  ],
-                ),
+                  ),
+                  const Spacer(),
+                  if (actions['hold'] == true)
+                    _quickRequestAction(
+                      context: ctx,
+                      label: t('تعليق', 'Hold'),
+                      icon: Icons.pause_circle_outline_rounded,
+                      onPressed: submitting
+                          ? null
+                          : () => transition(
+                              r,
+                              t('تعليق', 'Hold'),
+                              13,
+                              true,
+                            ),
+                    ),
+                  if (actions['edit'] == true)
+                    _quickRequestAction(
+                      context: ctx,
+                      label: t('تعديل', 'Edit'),
+                      icon: Icons.edit_outlined,
+                      onPressed: submitting
+                          ? null
+                          : () => openOperation(
+                              r,
+                              'edit',
+                              t('تعديل الطلب', 'Edit request'),
+                            ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              detailLine(
+                ctx,
+                t('المشروع', 'Project'),
+                (r['project_name'] ?? '—').toString(),
+              ),
+              detailLine(
+                ctx,
+                t('مقدم الطلب', 'Requested by'),
+                (r['created_by_name'] ?? '—').toString(),
+              ),
+              detailLine(
+                ctx,
+                t('تاريخ الإنشاء', 'Created'),
+                displayDate(ctx, r['created_at'], time: true),
+              ),
+              detailLine(
+                ctx,
+                t('تاريخ الحاجة', 'Required by'),
+                r['required_by'] == null
+                    ? '—'
+                    : displayDate(ctx, r['required_by']),
+              ),
+              detailLine(
+                ctx,
+                t('الوصف', 'Description'),
+                (r['notes'] ?? '').toString().isEmpty
+                    ? '—'
+                    : r['notes'].toString(),
+                last: true,
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.only(top: 20, bottom: 10),
                 child: Text(
                   t('المواد المطلوبة', 'Requested materials'),
-                  style: Theme.of(ctx).textTheme.titleMedium,
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               Table(
                 columnWidths: const {
-                  0: FlexColumnWidth(2.3),
-                  1: FlexColumnWidth(),
-                  2: FlexColumnWidth(),
+                  0: FlexColumnWidth(.42),
+                  1: FlexColumnWidth(3.45),
+                  2: FlexColumnWidth(.78),
+                  3: FlexColumnWidth(.72),
                 },
                 defaultVerticalAlignment: TableCellVerticalAlignment.middle,
                 children: [
                   TableRow(
                     decoration: BoxDecoration(
-                      color: trackBlue.withValues(alpha: .09),
+                      color: Theme.of(ctx).colorScheme.onSurface.withValues(
+                        alpha: .065,
+                      ),
                     ),
                     children: [
                       for (final v in [
+                        '#',
                         t('المادة', 'Material'),
                         t('الكمية', 'Quantity'),
                         t('الوحدة', 'Unit'),
                       ])
                         Padding(
-                          padding: const EdgeInsets.all(7),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 9,
+                          ),
                           child: Text(
                             v,
+                            textAlign: v == '#' ? TextAlign.center : null,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                         ),
                     ],
                   ),
-                  for (final line in r['lines'])
-                    TableRow(
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: Theme.of(
-                              ctx,
-                            ).colorScheme.onSurface.withValues(alpha: .09),
-                          ),
-                        ),
-                      ),
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(7),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(line['material_name']),
-                              if ((line['notes'] ?? '') != '')
-                                Text(
-                                  line['notes'],
-                                  style: Theme.of(ctx).textTheme.bodySmall,
-                                ),
-                            ],
-                          ),
-                        ),
-                        for (final v in [
-                          quantityText(line['quantity']),
-                          line['unit_name'] ?? '',
-                        ])
-                          Padding(
-                            padding: const EdgeInsets.all(7),
-                            child: Text(v),
-                          ),
-                      ],
-                    ),
+                  for (var i = 0; i < (r['lines'] as List).length; i++)
+                    materialRow(ctx, r['lines'][i] as Map, i),
                 ],
               ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final (key, label, target, reason) in [
-                    ('submit', t('إرسال', 'Submit'), 12, false),
-                    ('approve', t('اعتماد', 'Approve'), approved, false),
-                    (
-                      'approvePricing',
-                      t('اعتماد التسعير', 'Approve pricing'),
-                      11,
-                      false,
-                    ),
-                    (
-                      'returnPricing',
-                      t('إرجاع للمشتريات', 'Return to procurement'),
-                      2,
-                      true,
-                    ),
-                    ('reject', t('رفض', 'Reject'), 7, true),
-                    ('hold', t('تعليق', 'Hold'), 13, true),
-                    ('cancel', t('إلغاء الطلب', 'Cancel request'), 8, true),
-                    ('restore', t('استعادة', 'Restore'), 0, false),
-                  ])
-                    if (actions[key] == true && target != null)
-                      OutlinedButton(
-                        onPressed: submitting
-                            ? null
-                            : () => transition(r, label, target, reason),
-                        child: Text(label),
+              if (['submit', 'returnPricing', 'cancel', 'restore'].any(
+                (key) => actions[key] == true,
+              )) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final (key, label, target, reason) in [
+                      ('submit', t('إرسال', 'Submit'), 12, false),
+                      (
+                        'returnPricing',
+                        t('إرجاع للمشتريات', 'Return to procurement'),
+                        2,
+                        true,
                       ),
-                ],
-              ),
-              for (final e in {
+                      ('cancel', t('إلغاء الطلب', 'Cancel request'), 8, true),
+                      ('restore', t('استعادة', 'Restore'), 0, false),
+                    ])
+                      if (actions[key] == true)
+                        OutlinedButton(
+                          onPressed: submitting
+                              ? null
+                              : () => transition(r, label, target, reason),
+                          child: Text(label),
+                        ),
+                  ],
+                ),
+              ],
+              for (final action in {
                 'technicalReview': t('مراجعة المواد', 'Technical review'),
                 'quotations': t('تسجيل عرض السعر', 'Quotation'),
                 'payment': t('تسجيل الدفع', 'Record payment'),
                 'invoice': t('إرفاق الفاتورة', 'Attach invoice'),
                 'receive': t('استلام المواد', 'Receive materials'),
-                'overage': t('اعتماد التجاوز', 'Approve overage'),
-                'edit': t('تعديل الطلب', 'Edit request'),
               }.entries)
-                if (actions[e.key] == true)
-                  OutlinedButton(
-                    onPressed: submitting
-                        ? null
-                        : () async {
-                            final originalProject = widget.api.project.value.id;
-                            final saved = await Navigator.of(context)
-                                .push<bool>(
-                                  MaterialPageRoute(
-                                    builder: (_) => RequestOperation(
-                                      api: widget.api,
-                                      request: r,
-                                      action: e.key,
-                                      title: e.value,
-                                    ),
-                                  ),
-                                );
-                            if (!mounted) return;
-                            if (originalProject !=
-                                widget.api.project.value.id) {
-                              (widget.close ??
-                                  () => Navigator.maybePop(context))();
-                            } else if (saved == true) {
-                              refresh();
-                            }
-                          },
-                    child: Text(e.value),
+                if (actions[action.key] == true)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: submitting
+                          ? null
+                          : () => openOperation(r, action.key, action.value),
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+                      label: Text(action.value),
+                    ),
                   ),
               for (final f in r['files'] ?? [])
                 ListTile(
@@ -1245,7 +1553,7 @@ class _RequestDetailState extends State<RequestDetail> {
                   style: Theme.of(ctx).textTheme.titleMedium,
                 ),
               ),
-              for (final event in history)
+              for (final event in visibleHistory)
                 IntrinsicHeight(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1294,7 +1602,11 @@ class _RequestDetailState extends State<RequestDetail> {
                                 ),
                               Text(
                                 [
-                                  event['user_name'] ?? t('النظام', 'System'),
+                                  latinDigits(
+                                    (event['user_name'] ??
+                                            t('النظام', 'System'))
+                                        .toString(),
+                                  ),
                                   displayDate(
                                     ctx,
                                     event['created_at'],
@@ -1303,7 +1615,9 @@ class _RequestDetailState extends State<RequestDetail> {
                                 ].join(' · '),
                               ),
                               if ((event['note'] ?? '') != '')
-                                Text(event['note']),
+                                Text(
+                                  latinDigits(event['note'].toString()),
+                                ),
                             ],
                           ),
                         ),
@@ -1311,10 +1625,27 @@ class _RequestDetailState extends State<RequestDetail> {
                     ],
                   ),
                 ),
-              if (cursor != null)
-                TextButton(
-                  onPressed: loadingHistory ? null : () => moreHistory(cursor),
-                  child: Text(t('عرض أحداث أقدم', 'Show older events')),
+              if (history.length > 2 || cursor != null || showAllHistory)
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => toggleHistory(r),
+                    icon: loadingHistory
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            showAllHistory
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                          ),
+                    label: Text(
+                      showAllHistory
+                          ? t('عرض أقل', 'Show less')
+                          : t('عرض الكل', 'Show all'),
+                    ),
+                  ),
                 ),
             ],
           ),

@@ -283,7 +283,7 @@ class TrackApi {
       final bytes = await file.readAsBytes();
       if (bytes.isEmpty || bytes.length > 4 * 1024 * 1024)
         throw StateError(
-          locale == 'ar' ? 'الحد الأقصى ٤ ميغابايت' : 'Maximum size is 4 MB',
+          locale == 'ar' ? 'الحد الأقصى 4 ميغابايت' : 'Maximum size is 4 MB',
         );
       final boundary = 'track-${operationId()}';
       final req = await client.postUrl(origin.resolve('/api/attachments'));

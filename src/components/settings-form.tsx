@@ -182,7 +182,6 @@ export function SystemSettings({
     [state, setState] = useState({
       otpRequired: settings.otp_required,
       defaultTheme: settings.default_theme,
-      digits: settings.digits,
       readNotificationDays: String(settings.read_notification_days),
       whatsappEnabled: settings.whatsapp_enabled,
       policies: policies.map((p) => ({
@@ -203,6 +202,7 @@ export function SystemSettings({
         "settings",
         settingsSchema.parse({
           ...value,
+          digits: 0,
           readNotificationDays: Number(value.readNotificationDays),
         }),
       );
@@ -222,6 +222,7 @@ export function SystemSettings({
             "settings",
             settingsSchema.parse({
               ...state,
+              digits: 0,
               readNotificationDays: Number(state.readNotificationDays),
             }),
           );
@@ -249,16 +250,6 @@ export function SystemSettings({
             options={[
               { value: "0", label: msg.settings.light },
               { value: "1", label: msg.settings.dark },
-            ]}
-          />
-        </Field>
-        <Field label={msg.settings.digits}>
-          <SelectBox
-            value={String(state.digits)}
-            onChange={(v) => setState((s) => ({ ...s, digits: Number(v) }))}
-            options={[
-              { value: "0", label: msg.settings.western },
-              { value: "1", label: msg.settings.arabic },
             ]}
           />
         </Field>

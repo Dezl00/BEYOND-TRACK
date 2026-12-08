@@ -1,28 +1,43 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:native_glass_navbar/native_glass_navbar.dart';
 import 'section_labels.dart';
 
 const trackBlue = Color(0xff0759ea);
 const trackGreen = Color(0xff198451);
 
+Color trackSurface(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? Theme.of(context).colorScheme.surface
+    : Colors.white;
+
+String latinDigits(String value) => value.replaceAllMapped(
+  RegExp('[٠-٩۰-۹]'),
+  (match) {
+    final code = match.group(0)!.codeUnitAt(0);
+    return String.fromCharCode(code >= 0x06f0 ? code - 0x06f0 + 0x30 : code - 0x0660 + 0x30);
+  },
+);
+
 String quantityText(dynamic value) {
-  final text = value?.toString() ?? '';
+  final text = latinDigits(value?.toString() ?? '');
   return text.contains('.') && RegExp(r'^\d+\.\d+$').hasMatch(text)
       ? text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
       : text;
 }
 
 String displayDate(BuildContext context, dynamic value, {bool time = false}) {
-  final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
-  if (date == null) return '—';
+  final raw = value?.toString() ?? '';
+  final parsed = DateTime.tryParse(raw);
+  if (parsed == null) return '—';
+  final date = raw.length == 10
+      ? parsed
+      : parsed.toUtc().add(const Duration(hours: 3));
   final format = MaterialLocalizations.of(context);
   final day = format.formatCompactDate(date);
-  return time
+  return latinDigits(time
       ? '$day · ${format.formatTimeOfDay(TimeOfDay.fromDateTime(date))}'
-      : day;
+      : day);
 }
 
 enum TrackToastTone { error, success, info }
@@ -272,6 +287,7 @@ class _LiveSearchState extends State<LiveSearch> {
   Widget build(BuildContext context) {
     final arabic = Directionality.of(context) == TextDirection.rtl;
     final font = arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
+    final scheme = Theme.of(context).colorScheme;
     return TextField(
       controller: controller,
       style: TextStyle(fontSize: 13, fontFamily: font),
@@ -288,12 +304,25 @@ class _LiveSearchState extends State<LiveSearch> {
         hintStyle: TextStyle(fontFamily: font),
         isDense: true,
         filled: true,
+        fillColor: trackSurface(context),
         contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
         prefixIconConstraints: const BoxConstraints(
           minWidth: 36,
           minHeight: 36,
         ),
         prefixIcon: const Icon(Icons.search_rounded, size: 18),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.outlineVariant, width: 0.8),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.outlineVariant, width: 0.8),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.primary.withValues(alpha: .65)),
+        ),
       ),
     );
   }
@@ -314,25 +343,15 @@ class StatusBadge extends StatelessWidget {
     final label = status != null && status! >= 0 && status! < labels.length
         ? labels[status!]
         : '—';
-    final (bg, fg) = switch (status) {
-      0 => (0xffedf0f4, 0xff485364),
-      1 => (0xffe5efff, 0xff204eaa),
-      2 => (0xffeee8ff, 0xff6240a0),
-      3 => (0xffe2f4f2, 0xff17665e),
-      4 => (0xffffefcc, 0xff815715),
-      5 => (0xffdef6e8, 0xff11613e),
-      6 => (0xffd9f0df, 0xff245c32),
-      7 => (0xffffe7e7, 0xff993438),
-      8 => (0xffffe9df, 0xff9a4b24),
-      9 => (0xfffff0dc, 0xff89501a),
-      10 => (0xffffe8cf, 0xff885117),
-      11 => (0xffe1f3dc, 0xff376627),
-      12 => (0xffe5edff, 0xff3e54a0),
-      13 => (0xffffe7cf, 0xff8b4818),
-      14 => (0xfffce4f0, 0xff8a3c67),
-      15 => (0xffe8e6ff, 0xff51499a),
-      16 => (0xffdceff0, 0xff276166),
-      _ => (0xffedf0f4, 0xff485364),
+    final (bg, fg, icon) = switch (status) {
+      0 => (0xffeeeeef, 0xff484d55, Icons.radio_button_unchecked_rounded),
+      1 || 10 || 12 || 13 || 15 =>
+        (0xffd9effb, 0xff0876bd, Icons.warning_rounded),
+      2 || 4 || 14 => (0xfff0dafa, 0xff8c12b5, Icons.donut_large_rounded),
+      3 || 9 || 11 || 16 => (0xffffe6c5, 0xffc96b00, Icons.schedule_rounded),
+      5 || 6 => (0xffd9f5df, 0xff159447, Icons.check_circle_rounded),
+      7 || 8 => (0xffffdcdc, 0xffd93636, Icons.cancel_rounded),
+      _ => (0xffeeeeef, 0xff484d55, Icons.radio_button_unchecked_rounded),
     };
     final dark = Theme.of(context).brightness == Brightness.dark;
     final background = Color(bg);
@@ -340,32 +359,60 @@ class StatusBadge extends StatelessWidget {
     return Tooltip(
       message: label,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
-          color: dark ? foreground.withValues(alpha: .24) : background,
+          color: dark ? foreground.withValues(alpha: .18) : background,
           borderRadius: BorderRadius.circular(18),
         ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          maxLines: compact ? 2 : null,
-          overflow: compact ? TextOverflow.ellipsis : null,
-          style: TextStyle(
-            color: dark
-                ? Color.lerp(foreground, Colors.white, .38)
-                : foreground,
-            fontSize: 11,
-            height: 1.2,
-            fontWeight: FontWeight.w600,
-            fontFamily: arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans',
-          ),
+        child: Row(
+          mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: foreground, size: compact ? 15 : 17),
+            const SizedBox(width: 5),
+            compact
+                ? Expanded(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: dark
+                            ? Color.lerp(foreground, Colors.white, .38)
+                            : foreground,
+                        fontSize: 11,
+                        height: 1.18,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: arabic
+                            ? 'IBM Plex Sans Arabic'
+                            : 'IBM Plex Sans',
+                      ),
+                    ),
+                  )
+                : Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: dark
+                          ? Color.lerp(foreground, Colors.white, .38)
+                          : foreground,
+                      fontSize: 11,
+                      height: 1.18,
+                      fontWeight: FontWeight.w600,
+                      fontFamily: arabic
+                          ? 'IBM Plex Sans Arabic'
+                          : 'IBM Plex Sans',
+                    ),
+                  ),
+          ],
         ),
       ),
     );
   }
 }
 
-class StatusTabs extends StatelessWidget {
+class StatusTabs extends StatefulWidget {
   const StatusTabs({
     super.key,
     required this.statuses,
@@ -378,93 +425,90 @@ class StatusTabs extends StatelessWidget {
   final bool arabic;
   final ValueChanged<int?> changed;
   @override
-  Widget build(BuildContext context) {
-    final palette = Theme.of(context).colorScheme;
-    final font = arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final id in <int?>[null, ...statuses])
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 6),
-              child: ChoiceChip(
-                showCheckmark: false,
-                selected: value == id,
-                selectedColor: trackBlue,
-                backgroundColor: palette.onSurface.withValues(alpha: .07),
-                side: BorderSide.none,
-                shape: const StadiumBorder(),
-                labelStyle: TextStyle(
-                  fontFamily: font,
-                  fontSize: 12,
-                  color: value == id ? Colors.white : palette.onSurface,
-                ),
-                label: Text(
-                  id == null
-                      ? (arabic ? 'الكل' : 'All')
-                      : (arabic ? statusesArabic : statusesEnglish)[id],
-                  style: TextStyle(fontFamily: font),
-                ),
-                onSelected: (_) => changed(id),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  State<StatusTabs> createState() => _StatusTabsState();
 }
 
-class RequestDateFilters extends StatelessWidget {
-  const RequestDateFilters({
-    super.key,
-    required this.arabic,
-    required this.selected,
-    required this.rangeLabel,
-    required this.onPreset,
-    required this.onCustom,
-  });
-  final bool arabic;
-  final String selected, rangeLabel;
-  final ValueChanged<String> onPreset;
-  final VoidCallback onCustom;
+class _StatusTabsState extends State<StatusTabs> {
+  final keys = <String, GlobalKey>{};
+  String keyFor(int? value) => value == null ? 'all' : 'status:$value';
+
+  @override
+  void didUpdateWidget(StatusTabs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final active = keys[keyFor(widget.value)]?.currentContext;
+        if (active != null && mounted) {
+          Scrollable.ensureVisible(
+            active,
+            alignment: 0,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeInOutCubic,
+          );
+        }
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final font = arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
-    final scheme = Theme.of(context).colorScheme;
-    final labels = <(String, String)>[
-      ('all', arabic ? 'كل التاريخ' : 'Any date'),
-      ('week', arabic ? 'آخر أسبوع' : 'Last week'),
-      ('month', arabic ? 'آخر شهر' : 'Last month'),
-      (
-        'custom',
-        selected == 'custom' && rangeLabel.isNotEmpty
-            ? rangeLabel
-            : (arabic ? 'فترة مخصصة' : 'Custom range'),
-      ),
-    ];
+    final palette = Theme.of(context).colorScheme;
+    final font = widget.arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          for (final (key, label) in labels)
+          for (final id in <int?>[null, ...widget.statuses])
             Padding(
-              padding: const EdgeInsetsDirectional.only(end: 6),
-              child: ChoiceChip(
-                showCheckmark: false,
-                selected: selected == key,
-                selectedColor: trackBlue,
-                backgroundColor: scheme.onSurface.withValues(alpha: .07),
-                side: BorderSide.none,
-                shape: const StadiumBorder(),
-                labelStyle: TextStyle(
-                  fontFamily: font,
-                  fontSize: 12,
-                  color: selected == key ? Colors.white : scheme.onSurface,
-                ),
-                label: Text(label, style: TextStyle(fontFamily: font)),
-                onSelected: (_) => key == 'custom' ? onCustom() : onPreset(key),
+              key: keys.putIfAbsent(keyFor(id), () => GlobalKey()),
+              padding: const EdgeInsetsDirectional.only(end: 7),
+              child: Builder(
+                builder: (context) {
+                  final selected = widget.value == id;
+                  return Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => widget.changed(id),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 190),
+                        curve: Curves.easeOutCubic,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected ? trackBlue : trackSurface(context),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: selected
+                                ? trackBlue
+                                : palette.outlineVariant,
+                            width: selected ? 1 : .8,
+                          ),
+                        ),
+                        child: Text(
+                          id == null
+                              ? (widget.arabic ? 'الكل' : 'All')
+                              : (widget.arabic
+                                    ? statusesArabic
+                                    : statusesEnglish)[id],
+                          style: TextStyle(
+                            fontFamily: font,
+                            fontSize: 12,
+                            height: 1.2,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: selected
+                                ? Colors.white
+                                : palette.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
         ],
@@ -571,7 +615,7 @@ class RequestTable extends StatelessWidget {
                       child: Directionality(
                         textDirection: TextDirection.ltr,
                         child: Text(
-                          item['number'].toString(),
+                          latinDigits(item['number'].toString()),
                           maxLines: 1,
                           style: const TextStyle(
                             fontSize: 12,
@@ -717,23 +761,6 @@ Future<DateTime?> selectWheelDate(
       lastDate: lastDate,
     );
   }
-  if (Theme.of(context).platform == TargetPlatform.iOS) {
-    try {
-      final value = await NativeWheelDatePicker.show(
-        initialDate: initial,
-        firstDate: firstDate,
-        lastDate: lastDate,
-        arabic: arabic,
-        dark: Theme.of(context).brightness == Brightness.dark,
-      );
-      if (value == null) return null;
-      return DateTime.tryParse(value);
-    } on MissingPluginException {
-      // Use the Flutter sheet if the native date-picker channel is unavailable.
-    } on PlatformException {
-      // Keep date selection available if native presentation fails.
-    }
-  }
   return showModalBottomSheet<DateTime>(
     context: context,
     isScrollControlled: true,
@@ -762,19 +789,131 @@ class _WheelDateSheet extends StatefulWidget {
 }
 
 class _WheelDateSheetState extends State<_WheelDateSheet> {
-  late DateTime selected = widget.initialDate;
+  late DateTime selected = _bounded(widget.initialDate);
+  late final dayWheel = FixedExtentScrollController(
+    initialItem: selected.day - _firstDay(selected.year, selected.month),
+  );
+  late final monthWheel = FixedExtentScrollController(
+    initialItem: selected.month - _firstMonth(selected.year),
+  );
+  late final yearWheel = FixedExtentScrollController(
+    initialItem: selected.year - widget.firstDate.year,
+  );
   String get font => widget.arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
   String t(String ar, String en) => widget.arabic ? ar : en;
+
+  DateTime _bounded(DateTime date) {
+    if (date.isBefore(widget.firstDate)) return widget.firstDate;
+    if (date.isAfter(widget.lastDate)) return widget.lastDate;
+    return date;
+  }
+
+  int _firstMonth(int year) =>
+      year == widget.firstDate.year ? widget.firstDate.month : 1;
+  int _lastMonth(int year) =>
+      year == widget.lastDate.year ? widget.lastDate.month : 12;
+  int _firstDay(int year, int month) =>
+      year == widget.firstDate.year && month == widget.firstDate.month
+      ? widget.firstDate.day
+      : 1;
+  int _lastDay(int year, int month) =>
+      year == widget.lastDate.year && month == widget.lastDate.month
+      ? widget.lastDate.day
+      : DateTime(year, month + 1, 0).day;
+
+  void _changeDate({int? year, int? month, int? day}) {
+    final nextYear = (year ?? selected.year)
+        .clamp(widget.firstDate.year, widget.lastDate.year)
+        .toInt();
+    final nextMonth = (month ?? selected.month)
+        .clamp(_firstMonth(nextYear), _lastMonth(nextYear))
+        .toInt();
+    final nextDay = (day ?? selected.day)
+        .clamp(_firstDay(nextYear, nextMonth), _lastDay(nextYear, nextMonth))
+        .toInt();
+    final next = DateTime(nextYear, nextMonth, nextDay);
+    setState(() => selected = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (yearWheel.hasClients &&
+          yearWheel.selectedItem != next.year - widget.firstDate.year) {
+        yearWheel.jumpToItem(next.year - widget.firstDate.year);
+      }
+      if (monthWheel.hasClients &&
+          monthWheel.selectedItem != next.month - _firstMonth(next.year)) {
+        monthWheel.jumpToItem(next.month - _firstMonth(next.year));
+      }
+      if (dayWheel.hasClients &&
+          dayWheel.selectedItem != next.day - _firstDay(next.year, next.month)) {
+        dayWheel.jumpToItem(next.day - _firstDay(next.year, next.month));
+      }
+    });
+  }
+
+  String _monthName(int month) {
+    final year = selected.year;
+    final formatted = latinDigits(
+      MaterialLocalizations.of(context).formatMonthYear(DateTime(year, month)),
+    );
+    return formatted
+        .replaceAll(year.toString(), '')
+        .replaceAll(RegExp(r'[\s,/،–-]+'), ' ')
+        .trim();
+  }
+
+  Widget _wheel(
+    BuildContext context, {
+    required FixedExtentScrollController controller,
+    required int count,
+    required String Function(int index) label,
+    required ValueChanged<int> changed,
+  }) {
+    final color = Theme.of(context).colorScheme.onSurface;
+    return Expanded(
+      child: CupertinoPicker(
+        scrollController: controller,
+        itemExtent: 42,
+        useMagnifier: true,
+        magnification: 1.08,
+        onSelectedItemChanged: changed,
+        children: [
+          for (var index = 0; index < count; index++)
+            Center(
+              child: Text(
+                latinDigits(label(index)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontFamily: font,
+                  fontSize: 17,
+                  height: 1.2,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    dayWheel.dispose();
+    monthWheel.dispose();
+    yearWheel.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dateLabel = MaterialLocalizations.of(
-      context,
-    ).formatMediumDate(selected);
+    final dateLabel = latinDigits(
+      MaterialLocalizations.of(context).formatMediumDate(selected),
+    );
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
       child: Material(
-        color: theme.colorScheme.surface,
+        color: trackSurface(context),
         child: SizedBox(
           height: 390 + MediaQuery.paddingOf(context).bottom,
           child: Column(
@@ -799,12 +938,81 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
                 ),
               ),
               Expanded(
-                child: CupertinoDatePicker(
-                  mode: CupertinoDatePickerMode.date,
-                  initialDateTime: selected,
-                  minimumDate: widget.firstDate,
-                  maximumDate: widget.lastDate,
-                  onDateTimeChanged: (date) => setState(() => selected = date),
+                child: Directionality(
+                  textDirection: widget.arabic
+                      ? TextDirection.rtl
+                      : TextDirection.ltr,
+                  child: Row(
+                    children: [
+                      if (widget.arabic) ...[
+                        _wheel(
+                          context,
+                          controller: dayWheel,
+                          count: _lastDay(selected.year, selected.month) -
+                              _firstDay(selected.year, selected.month) +
+                              1,
+                          label: (index) =>
+                              '${_firstDay(selected.year, selected.month) + index}',
+                          changed: (index) => _changeDate(
+                            day: _firstDay(selected.year, selected.month) +
+                                index,
+                          ),
+                        ),
+                        _wheel(
+                          context,
+                          controller: monthWheel,
+                          count: _lastMonth(selected.year) -
+                              _firstMonth(selected.year) +
+                              1,
+                          label: (index) => _monthName(
+                            _firstMonth(selected.year) + index,
+                          ),
+                          changed: (index) => _changeDate(
+                            month: _firstMonth(selected.year) + index,
+                          ),
+                        ),
+                      ] else ...[
+                        _wheel(
+                          context,
+                          controller: monthWheel,
+                          count: _lastMonth(selected.year) -
+                              _firstMonth(selected.year) +
+                              1,
+                          label: (index) => _monthName(
+                            _firstMonth(selected.year) + index,
+                          ),
+                          changed: (index) => _changeDate(
+                            month: _firstMonth(selected.year) + index,
+                          ),
+                        ),
+                        _wheel(
+                          context,
+                          controller: dayWheel,
+                          count: _lastDay(selected.year, selected.month) -
+                              _firstDay(selected.year, selected.month) +
+                              1,
+                          label: (index) =>
+                              '${_firstDay(selected.year, selected.month) + index}',
+                          changed: (index) => _changeDate(
+                            day: _firstDay(selected.year, selected.month) +
+                                index,
+                          ),
+                        ),
+                      ],
+                      _wheel(
+                        context,
+                        controller: yearWheel,
+                        count: widget.lastDate.year -
+                            widget.firstDate.year +
+                            1,
+                        label: (index) =>
+                            '${widget.firstDate.year + index}',
+                        changed: (index) => _changeDate(
+                          year: widget.firstDate.year + index,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               Padding(

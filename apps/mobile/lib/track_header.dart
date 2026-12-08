@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'dart:ui' show ImageFilter;
 import 'api.dart';
 import 'track_widgets.dart';
 import 'section_labels.dart';
@@ -35,59 +34,36 @@ Future<void> chooseProject(
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: .32),
-    builder: (_) =>
-        _ProjectPickerSheet(arabic: api.locale == 'ar', child: picker),
+    builder: (_) => _ProjectPickerSheet(child: picker),
   );
   if (selected != null && context.mounted) api.project.value = selected;
 }
 
 class _ProjectPickerSheet extends StatelessWidget {
-  const _ProjectPickerSheet({required this.arabic, required this.child});
-  final bool arabic;
+  const _ProjectPickerSheet({required this.child});
   final Widget child;
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-    child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-      child: Material(
-        color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * .64,
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: .25),
-                  borderRadius: BorderRadius.circular(4),
-                ),
+    child: Material(
+      color: trackSurface(context),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * .72,
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Theme.of(
+                  context,
+                ).colorScheme.onSurface.withValues(alpha: .25),
+                borderRadius: BorderRadius.circular(4),
               ),
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 12, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        arabic ? 'اختيار المشروع' : 'Choose a project',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(child: child),
-              SizedBox(height: MediaQuery.paddingOf(context).bottom),
-            ],
-          ),
+            ),
+            Expanded(child: child),
+          ],
         ),
       ),
     ),
@@ -106,9 +82,12 @@ class _ProjectPickerState extends State<_ProjectPicker> {
   final items = <Map>[];
   String? cursor, issue;
   bool busy = false;
+  late String selectedId, selectedName;
   @override
   void initState() {
     super.initState();
+    selectedId = widget.api.project.value.id;
+    selectedName = widget.api.project.value.name;
     load();
   }
 
@@ -152,98 +131,163 @@ class _ProjectPickerState extends State<_ProjectPicker> {
   }
 
   @override
-  Widget build(BuildContext context) => StatefulBuilder(
-    builder: (context, redraw) {
-      final query = search.text.trim().toLowerCase();
-      final filtered = items
-          .where((row) => row['name'].toString().toLowerCase().contains(query))
-          .toList();
-      Widget tile(String name, String id) {
-        final selected = id == widget.api.project.value.id;
-        return ListTile(
-          title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: selected
-              ? Icon(
-                  Icons.check_circle,
-                  color: Theme.of(context).colorScheme.primary,
-                )
-              : null,
-          selected: selected,
-          onTap: () =>
-              Navigator.pop(context, (id: id, name: id.isEmpty ? '' : name)),
-        );
-      }
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final query = search.text.trim().toLowerCase();
+    final filtered = items
+        .where((row) => row['name'].toString().toLowerCase().contains(query))
+        .toList();
 
-      return Column(
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
-            child: TextField(
-              controller: search,
-              onChanged: (_) => redraw(() {}),
-              decoration: InputDecoration(
-                hintText: widget.arabic ? 'بحث عن مشروع' : 'Search projects',
-                prefixIcon: const Icon(Icons.search),
-                filled: true,
-                fillColor: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: .05),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-            ),
-          ),
-          Expanded(
-            child: ListView(
+    Widget tile(String name, String id) {
+      final selected = id == selectedId;
+      return Material(
+        color: selected
+            ? scheme.primary.withValues(alpha: .07)
+            : trackSurface(context),
+        child: InkWell(
+          onTap: () => setState(() {
+            selectedId = id;
+            selectedName = id.isEmpty ? '' : name;
+          }),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 3, 16, 3),
+            child: Row(
               children: [
-                tile(widget.arabic ? 'كل المشاريع' : 'All projects', ''),
-                for (final row in filtered)
-                  tile(row['name'].toString(), row['id'].toString()),
-                if (busy)
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Center(child: CircularProgressIndicator.adaptive()),
-                  ),
-                if (issue != null)
-                  ListTile(
-                    title: Text(widget.arabic ? 'تعذر تحميل المشاريع' : 'Could not load projects'),
-                    subtitle: Text(widget.arabic ? 'إعادة المحاولة' : 'Retry'),
-                    onTap: () {
-                      load();
-                      redraw(() {});
-                    },
-                  ),
-                if (!busy && issue == null && cursor != null)
-                  Center(
-                    child: TextButton(
-                      onPressed: () {
-                        load();
-                        redraw(() {});
-                      },
-                      child: Text(widget.arabic ? 'المزيد' : 'Load more'),
-                    ),
-                  ),
-                if (!busy && filtered.isEmpty && query.isNotEmpty)
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(
-                        widget.arabic
-                            ? 'لا توجد مشاريع مطابقة'
-                            : 'No matching projects',
-                      ),
-                    ),
-                  ),
+                Radio<String>(
+                  value: id,
+                  groupValue: selectedId,
+                  activeColor: trackBlue,
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      selectedId = value;
+                      selectedName = value.isEmpty ? '' : name;
+                    });
+                  },
+                ),
+                Expanded(
+                  child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
               ],
             ),
           ),
-        ],
+        ),
       );
-    },
-  );
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 8),
+          child: TextField(
+            controller: search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: widget.arabic ? 'بحث عن مشروع' : 'Search projects',
+              prefixIcon: const Icon(Icons.search),
+              filled: true,
+              fillColor: trackSurface(context),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(13),
+                borderSide: BorderSide(color: scheme.outlineVariant, width: .8),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(13),
+                borderSide: BorderSide(color: scheme.outlineVariant, width: .8),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(13),
+                borderSide: BorderSide(color: scheme.primary.withValues(alpha: .65)),
+              ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            children: [
+              tile(widget.arabic ? 'كل المشاريع' : 'All projects', ''),
+              for (final row in filtered)
+                tile(row['name'].toString(), row['id'].toString()),
+              if (busy)
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Center(child: CircularProgressIndicator.adaptive()),
+                ),
+              if (issue != null)
+                ListTile(
+                  title: Text(widget.arabic ? 'تعذر تحميل المشاريع' : 'Could not load projects'),
+                  subtitle: Text(widget.arabic ? 'إعادة المحاولة' : 'Retry'),
+                  onTap: load,
+                ),
+              if (!busy && issue == null && cursor != null)
+                Center(
+                  child: TextButton(
+                    onPressed: load,
+                    child: Text(widget.arabic ? 'المزيد' : 'Load more'),
+                  ),
+                ),
+              if (!busy && filtered.isEmpty && query.isNotEmpty)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      widget.arabic
+                          ? 'لا توجد مشاريع مطابقة'
+                          : 'No matching projects',
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: scheme.onSurface.withValues(alpha: .07),
+                    foregroundColor: scheme.onSurface,
+                    side: BorderSide.none,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                  onPressed: () => setState(() {
+                    selectedId = '';
+                    selectedName = '';
+                  }),
+                  child: Text(widget.arabic ? 'إعادة ضبط' : 'Reset'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: trackBlue,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                  onPressed: () => Navigator.pop(
+                    context,
+                    (id: selectedId, name: selectedName),
+                  ),
+                  child: Text(widget.arabic ? 'تطبيق' : 'Apply'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: MediaQuery.paddingOf(context).bottom),
+      ],
+    );
+  }
 }
 
 class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
@@ -257,6 +301,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
     this.onRequest,
     this.back,
     this.afterChange,
+    this.titleContent,
     this.homeSummary,
     this.primary = false,
     this.selectable = true,
@@ -264,6 +309,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
   final TrackApi api;
   final ValueChanged<String>? onRequest;
   final String title;
+  final Widget? titleContent;
   final bool home, primary, selectable;
   final Widget? homeSummary;
   final VoidCallback? back, afterChange, account, notifications;
@@ -359,12 +405,12 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
                     : [profileButton(), projectControl(), notificationButton()],
               ),
             )
-          : Text(
+          : (titleContent ?? Text(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-            ),
+            )),
       actions: [if (!home && selectable) projectPicker()],
       bottom: homeSummary == null
           ? null
@@ -506,7 +552,7 @@ class _NotificationMenuState extends State<_NotificationMenu> {
                           ? notificationsArabic
                           : notificationsEnglish)[row['type']],
                     ),
-                    subtitle: Text(row['number'].toString()),
+                    subtitle: Text(latinDigits(row['number'].toString())),
                     onTap: saving ? null : () => read(row),
                   ),
               ],

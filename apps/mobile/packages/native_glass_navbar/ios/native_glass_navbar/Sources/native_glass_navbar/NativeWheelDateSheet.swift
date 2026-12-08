@@ -60,10 +60,11 @@ final class NativeWheelDateSheet: UIViewController, UIAdaptivePresentationContro
 	private func configurePicker() {
 		picker.datePickerMode = .date
 		picker.preferredDatePickerStyle = .wheels
+		let displayLocale = Locale(identifier: localeID == "ar" ? "ar-u-nu-latn" : localeID)
 		var calendar = Calendar(identifier: .gregorian)
-		calendar.locale = Locale(identifier: localeID)
+		calendar.locale = displayLocale
 		picker.calendar = calendar
-		picker.locale = Locale(identifier: localeID)
+		picker.locale = displayLocale
 		picker.minimumDate = minDate
 		picker.maximumDate = maxDate
 		let formatter = Self.isoFormatter
@@ -124,7 +125,7 @@ final class NativeWheelDateSheet: UIViewController, UIAdaptivePresentationContro
 
 	private func updateSelectedDateLabel() {
 		let formatter = DateFormatter()
-		formatter.locale = Locale(identifier: localeID)
+		formatter.locale = Locale(identifier: localeID == "ar" ? "ar-u-nu-latn" : localeID)
 		formatter.calendar = picker.calendar
 		formatter.dateStyle = .full
 		formatter.timeStyle = .none

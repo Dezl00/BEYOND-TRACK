@@ -45,7 +45,7 @@ export async function sendAndroidPush(token:string, title:string, body:string, r
     method:"POST",signal:AbortSignal.timeout(10000),
     headers:{Authorization:"Bearer "+await accessToken(),"Content-Type":"application/json"},
     body:JSON.stringify({message:{token,notification:{title,body},data:{requestId,notificationId},
-      apns:{payload:{aps:{sound:"track_notification.wav"}}},
+      apns:{headers:{"apns-push-type":"alert","apns-priority":"10"},payload:{aps:{sound:"track_notification.wav"}}},
       android:{ttl:"300s",notification:{tag:notificationId,channel_id:"track_updates_v1",sound:"track_notification"}}}})
   });
   if(response.ok)return true;

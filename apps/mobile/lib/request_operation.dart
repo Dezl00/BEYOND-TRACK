@@ -208,7 +208,7 @@ class _RequestOperationState extends State<RequestOperation> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          widget.request['number'].toString(),
+          latinDigits(widget.request['number'].toString()),
           style: Theme.of(context).textTheme.titleLarge,
         ),
         if (action == 'quotations') ...[
@@ -265,8 +265,10 @@ class _RequestOperationState extends State<RequestOperation> {
           for (final l in lines) ...[
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(l['material_name']),
-              subtitle: Text("${l['quantity']} ${l['unit_name'] ?? ''}"),
+              title: Text(latinDigits(l['material_name'].toString())),
+              subtitle: Text(
+                latinDigits("${l['quantity']} ${l['unit_name'] ?? ''}"),
+              ),
             ),
             if (action == 'technicalReview') ...[
               SegmentedButton<bool>(
@@ -316,7 +318,7 @@ class _RequestOperationState extends State<RequestOperation> {
                       .entries)
                 TextFormField(
                   initialValue: action == 'edit'
-                      ? l['quantity'].toString()
+                      ? latinDigits(l['quantity'].toString())
                       : null,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,

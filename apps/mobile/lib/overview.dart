@@ -502,7 +502,7 @@ class _OverviewState extends State<Overview> {
                     Directionality(
                       textDirection: TextDirection.ltr,
                       child: Text(
-                        stats?[key]?.toString() ?? '—',
+                        latinDigits(stats?[key]?.toString() ?? '—'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 28,
@@ -576,7 +576,9 @@ class _OverviewState extends State<Overview> {
       final parsed = DateTime.tryParse(value?.toString() ?? '');
       if (parsed == null) return '—';
       final date = parsed.toLocal();
-      return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day}';
+      return latinDigits(
+        '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day}',
+      );
     }
 
     Widget requestRow(Map item) => Material(
@@ -596,7 +598,7 @@ class _OverviewState extends State<Overview> {
                     child: Directionality(
                       textDirection: TextDirection.ltr,
                       child: Text(
-                        item['number']?.toString() ?? '—',
+                        latinDigits(item['number']?.toString() ?? '—'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(

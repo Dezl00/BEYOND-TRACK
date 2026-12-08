@@ -61,8 +61,8 @@ export function consumption(
     receivedOverageRate: percent(receivedOverage),
   };
 }
-export function percent(value: string | number, digits = 0) {
-  return new Intl.NumberFormat(digits ? "ar-SA-u-nu-arab" : "ar-SA-u-nu-latn", {
+export function percent(value: string | number, _digits = 0) {
+  return new Intl.NumberFormat("ar-SA-u-nu-latn", {
     style: "percent",
     maximumFractionDigits: 2,
   }).format(Number(value) / 100);

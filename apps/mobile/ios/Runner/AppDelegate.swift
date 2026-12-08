@@ -1,9 +1,12 @@
 import Flutter
+import AVFoundation
 import LocalAuthentication
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVAudioPlayerDelegate {
+  private var notificationPlayer: AVAudioPlayer?
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let channel = FlutterMethodChannel(name: "online.beyondtrack.app/device",
@@ -23,6 +26,27 @@ import UIKit
       }
     }
     switch call.method {
+    case "foregroundTone":
+      guard let soundURL = Bundle.main.url(
+        forResource: "track_notification",
+        withExtension: "wav"
+      ) else {
+        fail("Notification sound is missing from the app bundle")
+        return
+      }
+      do {
+        let audioSession = AVAudioSession.sharedInstance()
+        try audioSession.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+        try audioSession.setActive(true)
+        notificationPlayer?.stop()
+        notificationPlayer = try AVAudioPlayer(contentsOf: soundURL)
+        notificationPlayer?.delegate = self
+        notificationPlayer?.prepareToPlay()
+        notificationPlayer?.play()
+        result(nil)
+      } catch {
+        fail(error.localizedDescription)
+      }
     case "unlock":
       LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock BEYOND TRACK") { ok, _ in
         DispatchQueue.main.async { result(ok) }
@@ -76,5 +100,11 @@ import UIKit
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    guard player === notificationPlayer else { return }
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    notificationPlayer = nil
   }
 }
