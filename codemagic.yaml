@@ -27,6 +27,7 @@ workflows:
             exit 1
           fi
           unzip -tq "$1"
+          unzip -p "$1" Payload/Runner.app/track_notification.wav | cmp - ios/Runner/track_notification.wav
           echo "Ready to publish: $1"
     artifacts:
       - $CM_BUILD_DIR/apps/mobile/build/ios/ipa/*.ipa

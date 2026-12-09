@@ -44,6 +44,7 @@ class _RequestOperationState extends State<RequestOperation> {
       rethrow;
     }
   }
+
   Future<void> attach(String purpose, List<Map<String, String>> files) async {
     if (busy) return;
     setState(() => busy = true);
@@ -159,11 +160,13 @@ class _RequestOperationState extends State<RequestOperation> {
     }
     setState(() => busy = true);
     try {
-      await widget.api.call('/api/commands', {'command': cmd, 'data': data});
+      final sent = await widget.api.sendOrQueue({'command': cmd, 'data': data});
       if (mounted) {
         TrackToast.success(
           context,
-          t('تم تنفيذ الإجراء بنجاح', 'Action completed successfully'),
+          sent
+              ? t('تم تنفيذ الإجراء بنجاح', 'Action completed successfully')
+              : t('بانتظار المزامنة', 'Pending sync'),
         );
         Navigator.pop(context, true);
       }

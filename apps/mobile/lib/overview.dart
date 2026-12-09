@@ -68,7 +68,64 @@ class _OverviewState extends State<Overview> {
     warmRequests();
   }
 
+  int offlineWarmVersion = 0;
+  Future<void> warmOfflinePages() async {
+    final version = ++offlineWarmVersion,
+        api = widget.api,
+        session = api.session;
+    if (widget.queue == null || session == null) return;
+    final selected = project;
+    final paths = <String>{
+      '/api/options?resource=projects',
+      for (final key in {...navigation, ...allowedSections(widget.profile)})
+        if (key != 'settings') sectionPath(key, selected),
+      if (navigation.contains('notifications')) '/api/v1/pages/notifications',
+      '/api/v1/pages/security',
+      '/api/v1/pages/notification-preferences',
+      if (selected.isNotEmpty)
+        Uri(
+          path: '/api/options',
+          queryParameters: {
+            'resource': 'materials',
+            'selectable': '1',
+            'project': selected,
+          },
+        ).toString(),
+    };
+    final details = <String>{};
+    for (final path in paths) {
+      if (!mounted || version != offlineWarmVersion || session != api.session)
+        return;
+      try {
+        await api.prepare(path);
+        if (path == sectionPath('requests', selected) ||
+            path == dashboardPath) {
+          final data = api.snapshot(path);
+          for (final row in data?['items'] ?? data?['latest'] ?? []) {
+            if (row['id'] is String) details.add('/api/requests/' + row['id']);
+          }
+        }
+      } on ApiFailure catch (e) {
+        if (e.status == 0 || e.status == 401) return;
+      } catch (_) {
+        return;
+      }
+    }
+    for (final path in details) {
+      if (!mounted || version != offlineWarmVersion || session != api.session)
+        return;
+      try {
+        await api.prepare(path);
+      } on ApiFailure catch (e) {
+        if (e.status == 0 || e.status == 401) return;
+      } catch (_) {
+        return;
+      }
+    }
+  }
+
   void warmRequests() {
+    unawaited(warmOfflinePages());
     if (navigation.contains('requests')) {
       unawaited(
         widget.api

@@ -47,6 +47,9 @@ class _AccountSettingsState extends State<AccountSettings> {
         '/api/v1/pages/' + (system ? 'system' : 'notification-preferences'),
       );
       final sec = system ? {} : await widget.api.page('/api/v1/pages/security');
+      final pending = await widget.api.pendingSettings?.call(
+        system ? 'settings' : 'preferences',
+      );
       if (!mounted) return;
       policies.clear();
       forced.clear();
@@ -77,10 +80,30 @@ class _AccountSettingsState extends State<AccountSettings> {
         sessions.addAll((sec['sessions']['items'] as List).cast<Map>());
         next = sec['sessions']['next'];
       }
+      if (pending != null) {
+        final overrides = {
+          for (final entry
+              in pending[system ? 'policies' : 'preferences'] ?? [])
+            entry['type']: entry,
+        };
+        for (final policy in policies) {
+          final override = overrides[policy['type']];
+          if (override != null && (system || !forced.contains(policy['type'])))
+            policy.addAll(Map<String, dynamic>.from(override));
+        }
+        if (system) {
+          for (final k in settings.keys.toList()) {
+            if (pending.containsKey(k)) settings[k] = pending[k];
+          }
+        } else {
+          otp = pending['otpEnabled'] ?? otp;
+        }
+      }
       ready = true;
     } catch (e) {
       error = e.toString();
-      if (mounted) TrackToast.error(context, error);
+      if (mounted && !(e is ApiFailure && e.status == 0))
+        TrackToast.error(context, error);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -108,14 +131,22 @@ class _AccountSettingsState extends State<AccountSettings> {
   }
 
   Future<void> save() async {
-    await widget.api.call('/api/commands', {
+    final sent = await widget.api.sendOrQueue({
       'command': system ? 'settings' : 'preferences',
       'data': system
           ? {...settings, 'digits': 0, 'policies': policies}
           : {'otpEnabled': otp, 'preferences': policies},
     });
     if (mounted) {
-      TrackToast.success(context, t('تم الحفظ بنجاح', 'Saved successfully'));
+      TrackToast.success(
+        context,
+        sent
+            ? t('تم الحفظ بنجاح', 'Saved successfully')
+            : t(
+                'حُفظ على الجهاز بانتظار المزامنة',
+                'Saved on this device, pending sync',
+              ),
+      );
       Navigator.pop(context);
     }
   }
@@ -208,7 +239,7 @@ class _AccountSettingsState extends State<AccountSettings> {
                 onPressed: busy
                     ? null
                     : () => run(() async {
-                        final r = await widget.api.call(
+                        final r = await widget.api.page(
                           Uri(
                             path: '/api/v1/pages/security',
                             queryParameters: {'cursor': next!},

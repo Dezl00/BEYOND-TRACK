@@ -48,6 +48,60 @@ class DeviceNotifications {
     }
   }
 
+  Future<void> foregroundSound(bool enabled) async {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      await FirebaseMessaging.instance
+          .setForegroundNotificationPresentationOptions(
+            alert: false,
+            badge: false,
+            sound: enabled,
+          );
+    }
+  }
+
+  bool syncing = false;
+  Future<void> setPreference(String user, bool enabled) async {
+    if (enabled) {
+      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      final permission = await FirebaseMessaging.instance.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      if (permission.authorizationStatus != AuthorizationStatus.authorized &&
+          permission.authorizationStatus != AuthorizationStatus.provisional)
+        throw const NotificationPermissionDenied();
+    }
+    await foregroundSound(enabled);
+    await api.storage.write(key: 'notify:$user', value: enabled ? '1' : '0');
+    await api.storage.write(
+      key: 'notifyPending:$user',
+      value: enabled ? '1' : '0',
+    );
+    unawaited(sync(user));
+  }
+
+  Future<void> sync(String user) async {
+    if (syncing || api.session == null) return;
+    syncing = true;
+    final session = api.session;
+    try {
+      final desired = await api.storage.read(key: 'notifyPending:$user');
+      if (desired == null ||
+          api.session != session ||
+          await api.storage.read(key: 'notifySynced:$user') == desired)
+        return;
+      await update(user, desired == '1', requestPermission: false);
+      if (api.session == session)
+        await api.storage.write(key: 'notifySynced:$user', value: desired);
+    } catch (_) {
+      // Keep the preference for the next sync after connectivity returns.
+    } finally {
+      syncing = false;
+    }
+  }
+
   Future<void> update(
     String user,
     bool enabled, {
@@ -102,7 +156,6 @@ class DeviceNotifications {
       await messaging.deleteToken();
       registered = null;
     }
-    await api.storage.write(key: 'notify:$user', value: enabled ? '1' : '0');
   }
 
   void detach() {

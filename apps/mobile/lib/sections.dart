@@ -271,10 +271,8 @@ class _SectionPageState extends State<SectionPage> {
     } else if (_queues.contains(keyName) || keyName == 'notifications') {
       if (keyName == 'notifications' && row['read_at'] == null) {
         try {
-          await widget.api.call('/api/commands', {
-            'command': 'notification-read',
-            'data': {'id': row['id']},
-          });
+          await widget.api.readNotifications([row['id'] as String]);
+          row['read_at'] = DateTime.now().toUtc().toIso8601String();
         } catch (e) {
           if (mounted) TrackToast.error(context, e.toString());
         }
@@ -429,7 +427,7 @@ class _SectionPageState extends State<SectionPage> {
     var cursor = next;
     try {
       while (cursor != null) {
-        final res = await widget.api.call(
+        final res = await widget.api.page(
           Uri(
             path: '/api/v1/pages/reports',
             queryParameters: {'project': selected, 'cursor': cursor},
@@ -1051,7 +1049,7 @@ class _RequestDetailState extends State<RequestDetail> {
     if (confirmed != true || !mounted || submitting) return;
     setState(() => submitting = true);
     try {
-      await widget.api.call('/api/commands', {
+      final sent = await widget.api.sendOrQueue({
         'command': 'transition',
         'data': {
           'id': widget.id,
@@ -1063,7 +1061,9 @@ class _RequestDetailState extends State<RequestDetail> {
       if (mounted)
         TrackToast.success(
           context,
-          t('تم تحديث حالة الطلب', 'Request status updated'),
+          sent
+              ? t('تم تحديث حالة الطلب', 'Request status updated')
+              : t('بانتظار المزامنة', 'Pending sync'),
         );
     } catch (e) {
       if (mounted) TrackToast.error(context, e.toString());

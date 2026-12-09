@@ -548,11 +548,13 @@ class _NotificationMenuState extends State<_NotificationMenu> {
     if (saving) return;
     setState(() => saving = true);
     try {
-      if (item == null || item['read_at'] == null) {
+      if (item == null) {
         await widget.api.call('/api/commands', {
           'command': 'notification-read',
-          'data': {if (item != null) 'id': item['id']},
+          'data': {},
         });
+      } else if (item['read_at'] == null) {
+        await widget.api.readNotifications([item['id'] as String]);
       }
       if (!mounted) return;
       if (item != null) {

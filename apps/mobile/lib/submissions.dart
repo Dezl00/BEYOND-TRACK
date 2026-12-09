@@ -47,6 +47,35 @@ class SubmissionQueue extends ChangeNotifier {
   }
 
   bool active = true, running = false;
+  Future<Map<String, dynamic>?> pendingSettings(String command) async {
+    final rows = await (await db).query(
+      'queue',
+      columns: ['payload'],
+      where: 'owner=? AND issue IS NULL',
+      whereArgs: [user],
+      orderBy: 'rowid DESC',
+    );
+    for (final row in rows) {
+      final payload = jsonDecode(row['payload'] as String);
+      if (payload['command'] == command)
+        return Map<String, dynamic>.from(payload['data']);
+    }
+    return null;
+  }
+
+  Future<void> enqueueCommand(Map<String, dynamic> command) async {
+    if (!active || api.session != session) throw StateError('Session changed');
+    await (await db).insert('queue', {
+      'id': TrackApi.operationId(),
+      'owner': user,
+      'payload': jsonEncode({
+        'command': command['command'],
+        'data': command['data'],
+      }),
+    });
+    if (active) notifyListeners();
+  }
+
   Future<void> submit(Map<String, dynamic> fields) async {
     final bytes = List.generate(16, (_) => Random.secure().nextInt(256));
     bytes[6] = (bytes[6] & 15) | 64;
@@ -94,10 +123,20 @@ class SubmissionQueue extends ChangeNotifier {
       for (final item in entries) {
         if (!active || api.session != session) return;
         try {
-          await api.call('/api/commands', {
-            'command': 'request',
-            'data': jsonDecode(item['payload'] as String),
-          });
+          final payload =
+              jsonDecode(item['payload'] as String) as Map<String, dynamic>;
+          if (payload['command'] == 'local-display') {
+            await api.call(
+              '/api/auth/display',
+              Map<String, dynamic>.from(payload['data']),
+            );
+          } else
+            await api.call(
+              '/api/commands',
+              payload.containsKey('command')
+                  ? payload
+                  : {'command': 'request', 'data': payload},
+            );
           await database.delete(
             'queue',
             where: 'id=?',

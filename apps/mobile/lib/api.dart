@@ -62,6 +62,16 @@ class TrackApi {
     }
     if (session != current || generation != _generation)
       throw StateError('Session changed');
+    if (saved != null &&
+        current != null &&
+        Uri.parse(path).path == '/api/v1/pages/notifications' &&
+        (saved['items'] as List).any((r) => r['read_at'] == null)) {
+      final pending = await cache.receipts(current);
+      for (final row in saved['items'] ?? []) {
+        if (pending.contains(row['id']))
+          row['read_at'] ??= DateTime.now().toUtc().toIso8601String();
+      }
+    }
     if (saved != null) preview?.call(saved);
     final running = _pending[key];
     if (running != null) return running;
@@ -116,14 +126,58 @@ class TrackApi {
         }
       }
       return value;
-    } on SocketException {
-      if (current != session || generation != _generation || saved == null)
+    } catch (error) {
+      if (!(error is SocketException || error is TimeoutException) ||
+          current == null ||
+          current != session ||
+          generation != _generation)
         rethrow;
-      return saved;
-    } on TimeoutException {
-      if (current != session || generation != _generation || saved == null)
-        rethrow;
-      return saved;
+      if (saved != null) return saved;
+      final uri = Uri.parse(path),
+          params = Map<String, String>.of(Uri.parse(path).queryParameters);
+      final query = params.remove('q')?.toLowerCase(),
+          status = params.remove('status');
+      if (!params.containsKey('cursor') && (query != null || status != null)) {
+        final base =
+            uri.path +
+            (params.isEmpty ? '' : '?' + Uri(queryParameters: params).query);
+        final local = await cache.read(current, _pathKey(base));
+        if (local?['items'] is List &&
+            session == current &&
+            generation == _generation) {
+          return {
+            ...local!,
+            'items': [
+              for (final row in local['items'])
+                if ((status == null || row['status'].toString() == status) &&
+                    (query == null ||
+                        [
+                          'name',
+                          'number',
+                          'code',
+                          'project_name',
+                          'created_by_name',
+                        ].any(
+                          (k) =>
+                              row[k]?.toString().toLowerCase().contains(
+                                query,
+                              ) ==
+                              true,
+                        )))
+                  row,
+            ],
+            'next': null,
+          };
+        }
+      }
+      if (uri.path == '/api/v1/pages/notifications')
+        return {'items': [], 'next': null};
+      throw ApiFailure(
+        0,
+        locale == 'ar'
+            ? 'تتوفر هذه البيانات بعد أول اتصال'
+            : 'Connect once to download this data',
+      );
     }
   }
 
@@ -153,6 +207,36 @@ class TrackApi {
         : null;
   }
 
+  bool sendingReceipts = false;
+  Future<void> readNotifications(Iterable<String> ids) async {
+    final current = session;
+    if (current == null) return;
+    await cache.markRead(current, ids);
+    _memory.removeWhere((key, _) => key.contains('/pages/notifications'));
+    unawaited(flushReadReceipts());
+  }
+
+  Future<void> flushReadReceipts() async {
+    final current = session;
+    if (current == null || sendingReceipts) return;
+    sendingReceipts = true;
+    try {
+      for (final id in await cache.receipts(current)) {
+        if (session != current) return;
+        await _network('/api/commands', {
+          'command': 'notification-read',
+          'data': {'id': id},
+        });
+        if (session != current) return;
+        await cache.synced(current, id);
+      }
+    } catch (_) {
+      /* Retry when online. */
+    } finally {
+      sendingReceipts = false;
+    }
+  }
+
   Future<void> _invalidate() async {
     _generation++;
     _pending.clear();
@@ -160,17 +244,79 @@ class TrackApi {
     if (session != null) await cache.erase(session!);
   }
 
+  Future<void> Function(Map<String, dynamic>)? deferCommand;
+  Future<Map<String, dynamic>?> Function(String)? pendingSettings;
+  Future<bool> sendOrQueue(Map<String, dynamic> command) async {
+    final current = session;
+    try {
+      await call('/api/commands', command);
+      return true;
+    } catch (error) {
+      if (!(error is SocketException || error is TimeoutException) ||
+          current == null ||
+          session != current ||
+          deferCommand == null)
+        rethrow;
+      await deferCommand!(command);
+      return false;
+    }
+  }
+
   Future<Map<String, dynamic>> call(
     String path, [
     Map<String, dynamic>? data,
   ]) async {
     final current = session;
-    final value = await _network(path, data);
+    late Map<String, dynamic> value;
+    try {
+      value = await _network(path, data);
+    } catch (error) {
+      if (current == null ||
+          session != current ||
+          path != '/api/commands' ||
+          data?['command'] != 'notification-read' ||
+          !(error is SocketException || error is TimeoutException))
+        rethrow;
+      final id = data!['data']['id'];
+      final inbox = await cache.read(
+        current,
+        _pathKey('/api/v1/pages/notifications'),
+      );
+      await readNotifications(
+        id is String
+            ? [id]
+            : [
+                for (final row in inbox?['items'] ?? [])
+                  if (row['read_at'] == null) row['id'] as String,
+              ],
+      );
+      return {};
+    }
     if (current != null &&
         session == current &&
         data != null &&
         (path == '/api/commands' || path == '/api/import')) {
-      await _invalidate();
+      if (data['command'] == 'notification-read') {
+        _memory.removeWhere((key, _) => key.contains('/pages/notifications'));
+      } else if (const {
+        'user',
+        'role',
+        'password',
+        'self-profile',
+        'activation',
+        'delete',
+        'settings',
+        'project',
+        'request-purge-confirm',
+        'project-delete-confirm',
+        'revoke-session',
+      }.contains(data['command'])) {
+        await _invalidate();
+      } else {
+        _generation++;
+        _pending.clear();
+        _memory.clear();
+      }
       changes.value++;
     }
     return value;

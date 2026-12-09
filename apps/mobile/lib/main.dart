@@ -50,7 +50,13 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   final reveal = GlobalKey<ThemeRevealState>();
 
   late final devicePush = DeviceNotifications(api);
-  bool pushEnabled = false, pushBusy = false;
+  final pushState = ValueNotifier((enabled: false, busy: false));
+  bool get pushEnabled => pushState.value.enabled;
+  bool get pushBusy => pushState.value.busy;
+  set pushEnabled(bool value) =>
+      pushState.value = (enabled: value, busy: pushBusy);
+  set pushBusy(bool value) =>
+      pushState.value = (enabled: pushEnabled, busy: value);
   bool pushSoundWarningShown = false;
   Future<void> restorePush() async {
     final user = profile?['id'], session = api.session;
@@ -64,12 +70,16 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       final enabled = await api.storage.read(key: 'notify:$user') != '0';
       if (!mounted || session != api.session) return;
       final authorized = enabled && await devicePush.authorized();
+      await devicePush.foregroundSound(authorized);
       final soundEnabled =
           !authorized ||
           defaultTargetPlatform != TargetPlatform.iOS ||
           await devicePush.soundEnabled();
-      if (authorized)
-        await devicePush.update(user, true, requestPermission: false);
+      if (authorized) {
+        await api.storage.delete(key: 'notifySynced:$user');
+        await api.storage.write(key: 'notifyPending:$user', value: '1');
+      }
+      unawaited(devicePush.sync(user));
       if (mounted && session == api.session) {
         setState(() {
           confirmedPush = pushEnabled = authorized;
@@ -126,7 +136,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     int intent,
   ) async {
     try {
-      await devicePush.update(user, value);
+      await devicePush.setPreference(user, value);
       if (mounted && api.session == session) confirmedPush = value;
     } on NotificationPermissionDenied catch (error) {
       if (mounted && session == api.session && intent == pushIntent) {
@@ -181,24 +191,11 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     try {
       if (Firebase.apps.isEmpty) await Firebase.initializeApp();
       if (!mounted) return;
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        await FirebaseMessaging.instance
-            .setForegroundNotificationPresentationOptions(
-              alert: false,
-              badge: false,
-              sound: false,
-            );
-      }
       foregroundMessage = FirebaseMessaging.onMessage.listen((message) async {
         if (locked || profile == null || !pushEnabled) return;
         final title = message.notification?.title;
         if (title == null) return;
-        final soundAllowed =
-            defaultTargetPlatform != TargetPlatform.iOS ||
-            await devicePush.soundEnabled();
-        if (soundAllowed &&
-            (defaultTargetPlatform == TargetPlatform.android ||
-                defaultTargetPlatform == TargetPlatform.iOS)) {
+        if (defaultTargetPlatform == TargetPlatform.android) {
           try {
             await const MethodChannel(
               'online.beyondtrack.app/device',
@@ -231,10 +228,15 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     if (profile == null || session == null) return;
     queue?.active = false;
     queue = SubmissionQueue(api, profile!['id'], session);
+    api.deferCommand = queue!.enqueueCommand;
+    api.pendingSettings = queue!.pendingSettings;
     syncTimer?.cancel();
     void synchronize() {
-      if (!locked && profile?['force_password_change'] != true)
+      if (!locked && profile?['force_password_change'] != true) {
         unawaited(queue!.flush());
+        unawaited(devicePush.sync(profile!['id']));
+        unawaited(api.flushReadReceipts());
+      }
     }
 
     syncTimer = Timer.periodic(
@@ -287,6 +289,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     password.dispose();
     code.dispose();
     devicePush.detach();
+    pushState.dispose();
     api.client.close();
     super.dispose();
   }
@@ -360,10 +363,18 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           await api.storage.write(key: 'locale', value: selectedLocale);
           await api.storage.write(key: 'theme', value: selectedTheme);
           if (session != null && session == api.session) {
-            await api.call('/api/auth/display', {
-              'locale': selectedLocale,
-              'theme': selectedTheme,
-            });
+            if (queue != null && queue!.active && queue!.session == session) {
+              await queue!.enqueueCommand({
+                'command': 'local-display',
+                'data': {'locale': selectedLocale, 'theme': selectedTheme},
+              });
+              unawaited(queue!.flush());
+            } else {
+              await api.call('/api/auth/display', {
+                'locale': selectedLocale,
+                'theme': selectedTheme,
+              });
+            }
           }
         })
         .catchError((Object e) {
@@ -1056,20 +1067,14 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                         api: api,
                         deviceSwitch: item.$1 != 'notification-preferences'
                             ? null
-                            : StatefulBuilder(
-                                builder: (ctx, update) => SwitchListTile(
+                            : ValueListenableBuilder(
+                                valueListenable: pushState,
+                                builder: (ctx, state, _) => SwitchListTile(
                                   title: Text(
                                     t('إشعارات الجهاز', 'Push notifications'),
                                   ),
-                                  value: pushEnabled,
-                                  onChanged: pushBusy
-                                      ? null
-                                      : (v) async {
-                                          final pending = togglePush(v);
-                                          update(() {});
-                                          await pending;
-                                          if (ctx.mounted) update(() {});
-                                        },
+                                  value: state.enabled,
+                                  onChanged: state.busy ? null : togglePush,
                                 ),
                               ),
                         section: item.$1,
