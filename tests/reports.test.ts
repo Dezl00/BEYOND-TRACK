@@ -530,3 +530,27 @@ describe("Authorized complete print and export data", () => {
     ]);
   });
 });
+
+// Native mobile filters use the same permission-scoped queries as the web app.
+import { listRequests, listResource } from '@/server/queries';
+import { listQuerySchema } from '@/lib/validation';
+describe('native mobile filters',()=>{
+ it('matches username and phone and applies assigned-project selections',async()=>{
+  await pg.query('UPDATE users SET whatsapp_number=$1 WHERE id=$2',['555112233',ids.engineer]);
+  await pg.query('INSERT INTO project_users(project_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[ids.p2,ids.engineer]);
+  for(const query of [engineer.username,'555112233']){
+   const found=await listResource(owner,'users',listQuerySchema.parse({q:query,projects:ids.p2,roles:ids.role}));
+   expect(found.items.map(r=>r.id)).toContain(ids.engineer);
+  }
+  const other=await listResource(owner,'users',listQuerySchema.parse({q:'555112233',projects:randomUUID()}));
+  expect(other.items).toEqual([]);
+ });
+ it('includes the entire Riyadh day and excludes both adjacent days',async()=>{
+  const before=randomUUID(),start=randomUUID(),end=randomUUID(),after=randomUUID();
+  for(const [id,at] of [[before,'2026-12-08T20:59:59Z'],[start,'2026-12-08T21:00:00Z'],[end,'2026-12-09T20:59:59Z'],[after,'2026-12-09T21:00:00Z']]){
+   await makeRequest(id,0,ids.owner,at,ids.a,'1');
+  }
+  const found=await listRequests(owner,listQuerySchema.parse({project:ids.p1,from:'2026-12-09',to:'2026-12-09'}));
+  const foundIds=found.items.map(r=>r.id);expect(foundIds).toContain(start);expect(foundIds).toContain(end);expect(foundIds).not.toContain(before);expect(foundIds).not.toContain(after);
+ });
+});

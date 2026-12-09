@@ -307,6 +307,18 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         /* The home screen provides a retry when offline. */
       }
     }
+    for (final path in [
+      '/api/v1/pages/security',
+      '/api/v1/pages/notification-preferences',
+      if (me['is_owner'] == true ||
+          (me['permissions'] as List).contains('settings.edit'))
+        '/api/v1/pages/system',
+      '/api/options?resource=projects',
+      '/api/options?resource=projects&selectable=1',
+      '/api/options?resource=roles&selectable=1',
+    ]) {
+      unawaited(api.prepare(path).catchError((_) {}));
+    }
     return me;
   }
 
@@ -809,13 +821,18 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
 
   Future<void> changePassword(BuildContext context) async {
     String current = '', next = '';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(t('تغيير كلمة المرور', 'Change password')),
-        content: Column(
+    final confirmed = await showTrackSheet<bool>(
+      context,
+      SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Text(
+              t('تغيير كلمة المرور', 'Change password'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 20),
             TextField(
               obscureText: true,
               onChanged: (v) => current = v,
@@ -823,6 +840,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 labelText: t('كلمة المرور الحالية', 'Current password'),
               ),
             ),
+            const SizedBox(height: 14),
             TextField(
               obscureText: true,
               onChanged: (v) => next = v,
@@ -830,19 +848,20 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 labelText: t('كلمة المرور الجديدة', 'New password'),
               ),
             ),
+            const SizedBox(height: 20),
+            Builder(
+              builder: (ctx) => SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(t('حفظ', 'Save')),
+                ),
+              ),
+            ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: Text(t('إلغاء', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: Text(t('حفظ', 'Save')),
-          ),
-        ],
       ),
+      height: .43,
     );
     if (confirmed != true) return;
     try {
@@ -955,7 +974,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 const SizedBox(height: 5),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: dark ? const Color(0xff253e60) : Colors.white,
+                    color: headerBadge,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Padding(
@@ -967,10 +986,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                       (me['job_title'] as String?)?.trim().isNotEmpty == true
                           ? me['job_title']
                           : me['role_name'],
-                      style: TextStyle(
-                        color: dark ? Colors.white : blue,
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: Colors.white, fontSize: 12),
                     ),
                   ),
                 ),
@@ -997,41 +1013,43 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           tile(
             Icons.tune_outlined,
             t('التفضيلات', 'Preferences'),
-            tap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (ctx) {
+            tap: () => showTrackSheet<void>(
+              context,
+              StatefulBuilder(
+                builder: (ctx, update) {
                   final ar = Localizations.localeOf(ctx).languageCode == 'ar';
                   final night = Theme.of(ctx).brightness == Brightness.dark;
-                  return Scaffold(
-                    appBar: AppBar(
-                      title: Text(ar ? 'التفضيلات' : 'Preferences'),
-                    ),
-                    body: ListView(
-                      children: [
-                        ListTile(
-                          title: Text(ar ? 'اللغة' : 'Language'),
-                          trailing: preferenceToggle(
-                            ar,
-                            Icons.translate,
-                            Icons.language,
-                            'العربية',
-                            'English',
-                            (v) => preferences(language: v ? 'ar' : 'en'),
-                          ),
+                  return ListView(
+                    children: [
+                      ListTile(
+                        title: Text(ar ? 'اللغة' : 'Language'),
+                        trailing: preferenceToggle(
+                          ar,
+                          Icons.translate,
+                          Icons.language,
+                          'العربية',
+                          'English',
+                          (v) async {
+                            await preferences(language: v ? 'ar' : 'en');
+                            if (ctx.mounted) update(() {});
+                          },
                         ),
-                        ListTile(
-                          title: Text(ar ? 'المظهر' : 'Appearance'),
-                          trailing: preferenceToggle(
-                            night,
-                            Icons.dark_mode_outlined,
-                            Icons.light_mode_outlined,
-                            ar ? 'داكن' : 'Dark',
-                            ar ? 'فاتح' : 'Light',
-                            (v) => preferences(night: v),
-                          ),
+                      ),
+                      ListTile(
+                        title: Text(ar ? 'المظهر' : 'Appearance'),
+                        trailing: preferenceToggle(
+                          night,
+                          Icons.dark_mode_outlined,
+                          Icons.light_mode_outlined,
+                          ar ? 'داكن' : 'Dark',
+                          ar ? 'فاتح' : 'Light',
+                          (v) async {
+                            await preferences(night: v);
+                            if (ctx.mounted) update(() {});
+                          },
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -1049,18 +1067,28 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 Icons.tune,
                 t('تفضيلات الإشعارات', 'Notification preferences'),
               ),
-              if (me['is_owner'] == true ||
-                  (me['permissions'] as List).contains('settings.edit'))
-                (
-                  'system',
-                  Icons.settings,
-                  t('إعدادات النظام', 'System settings'),
-                ),
             ])
               tile(
                 item.$2,
                 item.$3,
                 tap: () async {
+                  try {
+                    await Future.wait([
+                      api.prepare('/api/v1/pages/security'),
+                      api.prepare('/api/v1/pages/notification-preferences'),
+                      if (item.$1 == 'notification-preferences' &&
+                          (me['is_owner'] == true ||
+                              (me['permissions'] as List).contains(
+                                'settings.edit',
+                              )))
+                        api.prepare('/api/v1/pages/system'),
+                    ]);
+                  } catch (e) {
+                    if (context.mounted)
+                      TrackToast.error(context, e.toString());
+                    return;
+                  }
+                  if (!context.mounted) return;
                   await Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => AccountSettings(
@@ -1080,6 +1108,11 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                         section: item.$1,
                         title: item.$3,
                         owner: me['is_owner'] == true,
+                        manageSystem:
+                            me['is_owner'] == true ||
+                            (me['permissions'] as List).contains(
+                              'settings.edit',
+                            ),
                       ),
                     ),
                   );

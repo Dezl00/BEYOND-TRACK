@@ -407,8 +407,8 @@ class _RequestFormState extends State<RequestForm> {
                 ),
                 child: TextButton.icon(
                   style: TextButton.styleFrom(
-                    backgroundColor: const Color(0xffcce4ff),
-                    foregroundColor: const Color(0xff134c93),
+                    backgroundColor: headerBadge,
+                    foregroundColor: Colors.white,
                   ),
                   onPressed: ready && !busy ? changeProject : null,
                   icon: const Icon(Icons.expand_more, size: 18),
@@ -431,7 +431,10 @@ class _RequestFormState extends State<RequestForm> {
                         onPressed: restore,
                         child: Text(t('إعادة المحاولة', 'Retry')),
                       )
-                    : const CircularProgressIndicator.adaptive(),
+                    : const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: SkeletonCards(),
+                      ),
               )
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),

@@ -142,7 +142,9 @@ class _RequestsListState extends State<RequestsList> {
       fromDate = result.from;
       toDate = result.to;
     });
-    load(reset: true);
+    rows.clear();
+    next = null;
+    load(reset: true, force: true);
   }
 
   Widget dateFilterButton(BuildContext context) {
@@ -193,59 +195,77 @@ class _RequestsListState extends State<RequestsList> {
   }
 
   @override
-  Widget build(BuildContext context) => RefreshIndicator(
-    onRefresh: () => load(reset: true, force: true),
-    child: ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 96),
-      children: [
-        Row(
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Column(
           children: [
-            Expanded(
-              child: LiveSearch(
-                initialQuery: query,
-                label: t('بحث في الطلبات', 'Search requests'),
-                changed: (v) {
-                  query = v;
-                  rows.clear();
-                  next = null;
-                  load(reset: true);
-                },
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: LiveSearch(
+                    initialQuery: query,
+                    label: t('بحث', 'Search'),
+                    changed: (v) {
+                      query = v;
+                      rows.clear();
+                      next = null;
+                      load(reset: true);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                dateFilterButton(context),
+              ],
             ),
-            const SizedBox(width: 8),
-            dateFilterButton(context),
+            const SizedBox(height: 12),
+            StatusTabs(
+              statuses: statuses,
+              value: status,
+              arabic: widget.arabic,
+              changed: (v) {
+                status = v;
+                rows.clear();
+                next = null;
+                load(reset: true);
+              },
+            ),
+            const SizedBox(height: 16),
           ],
         ),
-        const SizedBox(height: 12),
-        StatusTabs(
-          statuses: statuses,
-          value: status,
-          arabic: widget.arabic,
-          changed: (v) {
-            status = v;
-            rows.clear();
-            next = null;
-            load(reset: true);
-          },
+      ),
+      Expanded(
+        child: RefreshIndicator(
+          onRefresh: () => load(reset: true, force: true),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+            children: [
+              if (busy && rows.isEmpty) const SkeletonCards(),
+              for (final item in rows)
+                RequestListRow(
+                  item: item,
+                  arabic: widget.arabic,
+                  open: widget.open,
+                ),
+              if (!busy && error.isNotEmpty)
+                TextButton(
+                  onPressed: () => load(reset: rows.isEmpty),
+                  child: Text(t('إعادة المحاولة', 'Retry')),
+                ),
+              if (!busy && rows.isEmpty && error.isEmpty)
+                Text(t('لا توجد طلبات', 'No requests')),
+              if (!busy && next != null)
+                TextButton(
+                  onPressed: load,
+                  child: Text(t('عرض المزيد', 'Load more')),
+                ),
+            ],
+          ),
         ),
-        const SizedBox(height: 16),
-        for (final item in rows)
-          RequestListRow(item: item, arabic: widget.arabic, open: widget.open),
-        if (!busy && error.isNotEmpty)
-          TextButton(
-            onPressed: () => load(reset: rows.isEmpty),
-            child: Text(t('إعادة المحاولة', 'Retry')),
-          ),
-        if (!busy && rows.isEmpty && error.isEmpty)
-          Text(t('لا توجد طلبات', 'No requests')),
-        if (!busy && next != null)
-          TextButton(
-            onPressed: load,
-            child: Text(t('عرض المزيد', 'Load more')),
-          ),
-      ],
-    ),
+      ),
+    ],
   );
 }
 
@@ -408,7 +428,10 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
       child: Material(
         color: trackSurface(context),
         child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * .82,
+          height: (preset == 'custom' ? 580.0 : 440.0).clamp(
+            0.0,
+            MediaQuery.sizeOf(context).height * .85,
+          ),
           child: Column(
             children: [
               const SizedBox(height: 10),
@@ -496,6 +519,7 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
+                      flex: 2,
                       child: FilledButton(
                         style: FilledButton.styleFrom(
                           backgroundColor: trackBlue,

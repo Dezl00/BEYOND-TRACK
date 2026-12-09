@@ -117,9 +117,9 @@ String documentHtml(
   }
   return '''<!DOCTYPE html><html lang="${rtl ? 'ar' : 'en'}" dir="${rtl ? 'rtl' : 'ltr'}"><meta charset="utf-8"><style>
   $fontCss
-  @page{size:A4 landscape}*{box-sizing:border-box}body{font:12px "Track",sans-serif;color:#111;margin:0}
+  @page{size:A4 portrait; margin:14mm}*{box-sizing:border-box}body{font:12px "Track",sans-serif;color:#111;margin:0}
   header{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:12px}
-  header svg{width:112px;height:44px}header svg *{fill:#111!important}th,h1,h2{font-weight:600}h1{font-size:21px;margin:0}h2{font-size:15px;margin:18px 0 5px;break-after:avoid}
+  header svg{width:112px;height:44px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}th,h1,h2{font-weight:600}h1{font-size:21px;margin:0}h2{font-size:15px;margin:18px 0 5px;break-after:avoid}
   table{width:100%;border-collapse:collapse;line-height:1.5}thead{display:table-header-group}tr{break-inside:avoid}
   th,td{text-align:start;padding:5px 7px;border:1px solid #bbb;overflow-wrap:anywhere;white-space:pre-wrap}th{background:#eee}.meta th{width:15%}.meta td{width:35%}
   </style><header><h1>${escape(title)}</h1>$logo</header>$body</html>''';

@@ -1,4 +1,5 @@
 import 'dart:async';
+export 'mobile_surfaces.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'section_labels.dart';
@@ -352,7 +353,7 @@ class _LiveSearchState extends State<LiveSearch> {
         );
       },
       decoration: InputDecoration(
-        hintText: widget.label,
+        hintText: arabic ? 'بحث' : 'Search',
         hintStyle: TextStyle(fontFamily: font),
         isDense: true,
         filled: true,

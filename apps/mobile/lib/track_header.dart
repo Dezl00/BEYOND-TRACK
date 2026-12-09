@@ -97,7 +97,13 @@ class _ProjectPickerState extends State<_ProjectPicker> {
     super.initState();
     selectedId = widget.initial.id;
     selectedName = widget.initial.name;
-    load();
+    final cached = widget.api.snapshot('/api/options?resource=projects');
+    if (cached != null) {
+      items.addAll((cached['items'] as List).cast<Map>());
+      cursor = cached['next'];
+    } else {
+      load();
+    }
   }
 
   Future<void> load() async {
@@ -197,7 +203,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
             controller: search,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              hintText: widget.arabic ? 'بحث عن مشروع' : 'Search projects',
+              hintText: widget.arabic ? 'بحث' : 'Search',
               prefixIcon: const Icon(Icons.search),
               filled: true,
               fillColor: trackSurface(context),
@@ -230,7 +236,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
               if (busy)
                 const Padding(
                   padding: EdgeInsets.all(12),
-                  child: Center(child: CircularProgressIndicator.adaptive()),
+                  child: SkeletonCards(count: 2),
                 ),
               if (issue != null)
                 ListTile(
@@ -293,6 +299,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
               ),
               const SizedBox(width: 10),
               Expanded(
+                flex: 2,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: trackBlue,
@@ -349,11 +356,8 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
       Size.fromHeight(72 + (homeSummary == null ? 0 : 252));
   @override
   Widget build(BuildContext context) {
-    final night = Theme.of(context).brightness == Brightness.dark;
-    final badgeColor = night
-        ? const Color(0xff264972)
-        : const Color(0xffcce4ff);
-    final badgeInk = night ? const Color(0xffdbecff) : const Color(0xff134c93);
+    const badgeColor = headerBadge;
+    const badgeInk = Colors.white;
     Widget notificationButton() => notifications == null
         ? const SizedBox(width: 40)
         : Builder(
@@ -444,6 +448,8 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
 
     return AppBar(
       toolbarHeight: 72,
+      actionsPadding: const EdgeInsetsDirectional.only(end: 18),
+      titleSpacing: 18,
       automaticallyImplyLeading: false,
       centerTitle: false,
       shape: homeSummary == null
@@ -453,7 +459,16 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
             ),
       leading: home
           ? null
-          : BackButton(onPressed: back ?? () => Navigator.maybePop(context)),
+          : Padding(
+              padding: const EdgeInsetsDirectional.only(start: 12),
+              child: BackButton(
+                style: IconButton.styleFrom(
+                  backgroundColor: headerBadge,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: back ?? () => Navigator.maybePop(context),
+              ),
+            ),
       title: home
           ? Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -606,8 +621,7 @@ class _NotificationMenuState extends State<_NotificationMenu> {
                 }),
                 child: Text(ar ? 'إعادة المحاولة' : 'Retry'),
               );
-            if (!state.hasData)
-              return const LinearProgressIndicator(minHeight: 2);
+            if (!state.hasData) return const SkeletonCards(count: 2);
             final items = state.requireData['items'] as List;
             return Column(
               children: [

@@ -1,3 +1,4 @@
+import 'option_sheet.dart';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'track_header.dart';
@@ -28,7 +29,66 @@ class _RequestOperationState extends State<RequestOperation> {
   late String notes = widget.action == 'edit'
       ? widget.request['notes'] ?? ''
       : '';
-  String date = '', supplier = '';
+  String date = '', supplier = '', supplierName = '';
+  @override
+  void initState() {
+    super.initState();
+    if (action == 'quotations') {
+      widget.api
+          .prepare('/api/options?resource=suppliers&selectable=1')
+          .catchError((_) {});
+    }
+  }
+
+  Future<void> chooseSupplier() async {
+    final selected = await showTrackSheet<List<Map>>(
+      context,
+      OptionSheet(
+        api: widget.api,
+        resource: 'suppliers',
+        title: t('المورد', 'Supplier'),
+        allowOther: true,
+        initial: [
+          if (supplier.isNotEmpty) {'id': supplier, 'name': supplierName},
+        ],
+      ),
+    );
+    if (selected == null || selected.isEmpty || !mounted) return;
+    final row = selected.first;
+    setState(() => busy = true);
+    try {
+      var id = row['id'].toString();
+      if (id.isEmpty) {
+        final result = await widget.api.call('/api/commands', {
+          'command': 'supplier',
+          'data': {'name': row['name']},
+        });
+        id = result['id'];
+      }
+      if (mounted)
+        setState(() {
+          supplier = id;
+          supplierName = row['name'];
+        });
+    } catch (e) {
+      if (mounted) TrackToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> chooseDelivery() async {
+    final d = await selectWheelDate(
+      context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      initialDate: DateTime.tryParse(date) ?? DateTime.now(),
+      arabic: widget.api.locale == 'ar',
+    );
+    if (d != null && mounted)
+      setState(() => date = d.toIso8601String().split('T').first);
+  }
+
   bool busy = false;
   String get action => widget.action;
   List get lines => widget.request['lines'];
@@ -64,6 +124,24 @@ class _RequestOperationState extends State<RequestOperation> {
 
   Future<void> save() async {
     if (busy) return;
+    if (action == 'quotations' &&
+        (supplier.isEmpty ||
+            date.isEmpty ||
+            lines.any((l) {
+              final price = double.tryParse(
+                latinDigits(amounts[l['id']]?['price'] ?? ''),
+              );
+              return price == null || !price.isFinite || price < 0;
+            }))) {
+      TrackToast.error(
+        context,
+        t(
+          'حدد المورد والتاريخ وأدخل أسعار المواد',
+          'Choose a supplier, date and valid prices',
+        ),
+      );
+      return;
+    }
     final req = widget.request;
     final data = <String, dynamic>{'id': req['id'], 'version': req['version']};
     final ids = evidence.map((e) => e['id']).toList();
@@ -200,12 +278,199 @@ class _RequestOperationState extends State<RequestOperation> {
     ],
   );
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => action == 'quotations'
+      ? quotationPage()
+      : Scaffold(
+          appBar: TrackHeader(
+            api: widget.api,
+            title: widget.title,
+            selectable: !busy,
+            afterChange: () => Navigator.pop(context),
+          ),
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton(
+                onPressed: busy ? null : save,
+                child: Text(t('إرسال', 'Send')),
+              ),
+            ),
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(
+                latinDigits(widget.request['number'].toString()),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (action == 'quotations') ...[
+                FutureBuilder(
+                  future: suppliers,
+                  builder: (_, s) {
+                    if (s.hasError)
+                      return TextButton(
+                        onPressed: () =>
+                            setState(() => suppliers = loadSuppliers()),
+                        child: Text(
+                          t('إعادة تحميل الموردين', 'Retry suppliers'),
+                        ),
+                      );
+                    return DropdownButtonFormField<String>(
+                      decoration: InputDecoration(
+                        labelText: t('المورد', 'Supplier'),
+                      ),
+                      items: [
+                        for (final v in s.data?['items'] ?? [])
+                          DropdownMenuItem(
+                            value: v['id'] as String,
+                            child: Text(v['name']),
+                          ),
+                      ],
+                      onChanged: (id) => supplier = id ?? '',
+                    );
+                  },
+                ),
+                ListTile(
+                  title: Text(t('تاريخ التوريد', 'Expected delivery')),
+                  subtitle: Text(date),
+                  onTap: () async {
+                    final d = await selectWheelDate(
+                      context,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2100),
+                      initialDate: DateTime.tryParse(date) ?? DateTime.now(),
+                      arabic: widget.api.locale == 'ar',
+                    );
+                    if (d != null && mounted)
+                      setState(
+                        () => date = d.toIso8601String().split('T').first,
+                      );
+                  },
+                ),
+              ],
+              if (['receive', 'edit'].contains(action))
+                TextFormField(
+                  initialValue: notes,
+                  onChanged: (v) => notes = v,
+                  decoration: InputDecoration(labelText: t('ملاحظات', 'Notes')),
+                ),
+              if ([
+                'quotations',
+                'receive',
+                'edit',
+                'technicalReview',
+                'overage',
+              ].contains(action))
+                for (final l in lines) ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(latinDigits(l['material_name'].toString())),
+                    subtitle: Text(
+                      latinDigits("${l['quantity']} ${l['unit_name'] ?? ''}"),
+                    ),
+                  ),
+                  if (action == 'technicalReview') ...[
+                    SegmentedButton<bool>(
+                      emptySelectionAllowed: true,
+                      segments: [
+                        ButtonSegment(
+                          value: true,
+                          label: Text(t('اعتماد', 'Approve')),
+                        ),
+                        ButtonSegment(
+                          value: false,
+                          label: Text(t('رفض', 'Reject')),
+                        ),
+                      ],
+                      selected: {
+                        if (decisions.containsKey(l['id'])) decisions[l['id']]!,
+                      },
+                      onSelectionChanged: (v) => setState(() {
+                        if (v.isEmpty) {
+                          decisions.remove(l['id']);
+                        } else {
+                          decisions[l['id']] = v.first;
+                        }
+                      }),
+                    ),
+                    TextField(
+                      onChanged: (v) => comments[l['id']] = v,
+                      maxLength: 1000,
+                      decoration: InputDecoration(
+                        labelText: decisions[l['id']] == false
+                            ? t('سبب الرفض', 'Rejection reason')
+                            : t('ملاحظة', 'Note'),
+                      ),
+                    ),
+                  ] else
+                    for (final e
+                        in (action == 'receive'
+                                ? {
+                                    'accepted': t('مقبول', 'Accepted'),
+                                    'damaged': t('تالف', 'Damaged'),
+                                    'rejected': t('مرفوض', 'Rejected'),
+                                    'returned': t('مرتجع', 'Returned'),
+                                    'notReceived': t(
+                                      'لم يستلم',
+                                      'Not received',
+                                    ),
+                                  }
+                                : action == 'edit'
+                                ? {'quantity': t('الكمية', 'Quantity')}
+                                : action == 'quotations'
+                                ? {'price': t('السعر', 'Price')}
+                                : <String, String>{})
+                            .entries)
+                      TextFormField(
+                        initialValue: action == 'edit'
+                            ? quantityText(l['quantity'])
+                            : null,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(labelText: e.value),
+                        onChanged: (v) => (amounts[l['id']] ??= {})[e.key] = v,
+                      ),
+                ],
+              if ([
+                'quotations',
+                'payment',
+                'invoice',
+                'receive',
+              ].contains(action))
+                evidencePicker(
+                  {'quotations': 'quotation', 'receive': 'receipt'}[action] ??
+                      action,
+                  evidence,
+                  t('إرفاق المستند', 'Attach evidence'),
+                ),
+              if (action == 'quotations')
+                evidencePicker(
+                  'alternative',
+                  alternatives,
+                  t('عروض بديلة', 'Alternative offers'),
+                ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        );
+  Widget quotationPage() => Scaffold(
     appBar: TrackHeader(
       api: widget.api,
       title: widget.title,
-      selectable: !busy,
-      afterChange: () => Navigator.pop(context),
+      selectable: false,
+    ),
+    bottomNavigationBar: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: SlideToSend(
+          label: t('اسحب للإرسال', 'Slide to send'),
+          busy: busy,
+          onSubmit: save,
+        ),
+      ),
     ),
     body: ListView(
       padding: const EdgeInsets.all(16),
@@ -214,138 +479,162 @@ class _RequestOperationState extends State<RequestOperation> {
           latinDigits(widget.request['number'].toString()),
           style: Theme.of(context).textTheme.titleLarge,
         ),
-        if (action == 'quotations') ...[
-          FutureBuilder(
-            future: suppliers,
-            builder: (_, s) {
-              if (s.hasError)
-                return TextButton(
-                  onPressed: () => setState(() => suppliers = loadSuppliers()),
-                  child: Text(t('إعادة تحميل الموردين', 'Retry suppliers')),
-                );
-              return DropdownButtonFormField<String>(
-                decoration: InputDecoration(labelText: t('المورد', 'Supplier')),
-                items: [
-                  for (final v in s.data?['items'] ?? [])
-                    DropdownMenuItem(
-                      value: v['id'] as String,
-                      child: Text(v['name']),
-                    ),
-                ],
-                onChanged: (id) => supplier = id ?? '',
-              );
-            },
-          ),
-          ListTile(
-            title: Text(t('تاريخ التوريد', 'Expected delivery')),
-            subtitle: Text(date),
-            onTap: () async {
-              final d = await selectWheelDate(
-                context,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2100),
-                initialDate: DateTime.tryParse(date) ?? DateTime.now(),
-                arabic: widget.api.locale == 'ar',
-              );
-              if (d != null && mounted)
-                setState(() => date = d.toIso8601String().split('T').first);
-            },
-          ),
-        ],
-        if (['receive', 'edit'].contains(action))
-          TextFormField(
-            initialValue: notes,
-            onChanged: (v) => notes = v,
-            decoration: InputDecoration(labelText: t('ملاحظات', 'Notes')),
-          ),
-        if ([
-          'quotations',
-          'receive',
-          'edit',
-          'technicalReview',
-          'overage',
-        ].contains(action))
-          for (final l in lines) ...[
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(latinDigits(l['material_name'].toString())),
-              subtitle: Text(
-                latinDigits("${l['quantity']} ${l['unit_name'] ?? ''}"),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: busy ? null : chooseSupplier,
+                child: Text(
+                  supplierName.isEmpty ? t('المورد', 'Supplier') : supplierName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
-            if (action == 'technicalReview') ...[
-              SegmentedButton<bool>(
-                emptySelectionAllowed: true,
-                segments: [
-                  ButtonSegment(
-                    value: true,
-                    label: Text(t('اعتماد', 'Approve')),
-                  ),
-                  ButtonSegment(value: false, label: Text(t('رفض', 'Reject'))),
-                ],
-                selected: {
-                  if (decisions.containsKey(l['id'])) decisions[l['id']]!,
-                },
-                onSelectionChanged: (v) => setState(() {
-                  if (v.isEmpty) {
-                    decisions.remove(l['id']);
-                  } else {
-                    decisions[l['id']] = v.first;
-                  }
-                }),
-              ),
-              TextField(
-                onChanged: (v) => comments[l['id']] = v,
-                maxLength: 1000,
-                decoration: InputDecoration(
-                  labelText: decisions[l['id']] == false
-                      ? t('سبب الرفض', 'Rejection reason')
-                      : t('ملاحظة', 'Note'),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: busy ? null : chooseDelivery,
+                child: Text(
+                  date.isEmpty
+                      ? t('تاريخ التوريد', 'Delivery date')
+                      : displayDate(context, date),
                 ),
               ),
-            ] else
-              for (final e
-                  in (action == 'receive'
-                          ? {
-                              'accepted': t('مقبول', 'Accepted'),
-                              'damaged': t('تالف', 'Damaged'),
-                              'rejected': t('مرفوض', 'Rejected'),
-                              'returned': t('مرتجع', 'Returned'),
-                              'notReceived': t('لم يستلم', 'Not received'),
-                            }
-                          : action == 'edit'
-                          ? {'quantity': t('الكمية', 'Quantity')}
-                          : action == 'quotations'
-                          ? {'price': t('السعر', 'Price')}
-                          : <String, String>{})
-                      .entries)
-                TextFormField(
-                  initialValue: action == 'edit'
-                      ? latinDigits(l['quantity'].toString())
-                      : null,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(labelText: e.value),
-                  onChanged: (v) => (amounts[l['id']] ??= {})[e.key] = v,
-                ),
+            ),
           ],
-        if (['quotations', 'payment', 'invoice', 'receive'].contains(action))
-          evidencePicker(
-            {'quotations': 'quotation', 'receive': 'receipt'}[action] ?? action,
-            evidence,
-            t('إرفاق المستند', 'Attach evidence'),
+        ),
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Expanded(flex: 4, child: Text(t('المادة', 'Material'))),
+            Expanded(child: Text(t('الكمية', 'Qty'))),
+            Expanded(child: Text(t('الوحدة', 'Unit'))),
+            SizedBox(width: 88, child: Text(t('السعر', 'Price'))),
+          ],
+        ),
+        const Divider(),
+        for (final line in lines)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 4,
+                  child: Text(
+                    line['material_name'].toString(),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    quantityText(line['quantity']),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    line['unit_name'] ?? '',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+                SizedBox(
+                  width: 88,
+                  child: TextFormField(
+                    key: ValueKey(line['id']),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      hintText: '0',
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 12,
+                      ),
+                    ),
+                    onChanged: (v) =>
+                        (amounts[line['id']] ??= {})['price'] = latinDigits(v),
+                  ),
+                ),
+              ],
+            ),
           ),
-        if (action == 'quotations')
-          evidencePicker(
-            'alternative',
-            alternatives,
-            t('عروض بديلة', 'Alternative offers'),
+        const SizedBox(height: 20),
+        for (final file in evidence)
+          ListTile(
+            title: Text(file['name']!),
+            trailing: IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: busy
+                  ? null
+                  : () => setState(() => evidence.remove(file)),
+            ),
           ),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xffdef4e5),
+              foregroundColor: const Color(0xff167440),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: busy ? null : () => attach('quotation', evidence),
+            child: Text(t('إرفاق عرض السعر', 'Attach quotation')),
+          ),
+        ),
         const SizedBox(height: 16),
-        FilledButton(
-          onPressed: busy ? null : save,
-          child: Text(t('تأكيد وحفظ', 'Confirm and save')),
+        Container(
+          constraints: const BoxConstraints(minHeight: 150),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            children: [
+              if (alternatives.isEmpty)
+                SizedBox(
+                  height: 120,
+                  child: Center(
+                    child: OutlinedButton(
+                      onPressed: busy
+                          ? null
+                          : () => attach('alternative', alternatives),
+                      child: Text(t('عروض بديلة', 'Alternative offers')),
+                    ),
+                  ),
+                ),
+              for (final file in alternatives)
+                ListTile(
+                  title: Text(file['name']!),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() => alternatives.remove(file)),
+                  ),
+                ),
+              if (alternatives.isNotEmpty)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xffe8f0ff),
+                      foregroundColor: trackBlue,
+                    ),
+                    onPressed: busy
+                        ? null
+                        : () => attach('alternative', alternatives),
+                    child: Text(t('إضافة المزيد', 'Add more')),
+                  ),
+                ),
+            ],
+          ),
         ),
       ],
     ),

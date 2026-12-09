@@ -510,7 +510,8 @@ class _OverviewState extends State<Overview> {
         height: 104,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(17),
+          color: headerBadge,
+          borderRadius: BorderRadius.circular(24),
           border: Border.all(width: .7, color: white.withValues(alpha: .36)),
         ),
         child: Row(

@@ -367,6 +367,8 @@ export const listQuerySchema = z.object({
   q: z.string().trim().max(100).default(""),
   project: uuid.optional(),
   level: z.coerce.number().int().min(1).max(3).optional(),
+  roles: sectionIds,
+  projects: sectionIds,
   mains: sectionIds,
   seconds: sectionIds,
   leaves: sectionIds,

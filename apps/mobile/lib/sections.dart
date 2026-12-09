@@ -1,3 +1,4 @@
+import 'option_sheet.dart';
 import 'document_tools.dart';
 import 'track_widgets.dart';
 import 'catalog_controls.dart';
@@ -156,14 +157,23 @@ class _SectionPageState extends State<SectionPage> {
   final rows = <Map>[];
   Map summary = const {};
   Map<String, Map> catalogFilters = {};
+  final selections = <String, List<Map>>{};
+  bool get directory => [
+    'users',
+    'projects',
+    'suppliers',
+    'roles',
+    'units',
+    'audit',
+  ].contains(keyName);
   int? statusFilter;
   late List<int> statuses = departmentStatuses[widget.section] ?? [];
   final pendingActivation = <String, bool>{};
-  bool get tabular =>
-      ['projects', 'boq', 'materials', 'units'].contains(keyName);
+  bool get tabular => ['boq', 'materials'].contains(keyName);
   Map<String, String> get filters => {
     if (statusFilter != null) 'status': statusFilter.toString(),
-    for (final e in catalogFilters.entries) e.key: e.value['id'],
+    for (final e in selections.entries)
+      if (e.value.isNotEmpty) e.key: e.value.map((r) => r['id']).join(','),
   };
   String projectName = '';
   String query = '', error = '';
@@ -171,7 +181,7 @@ class _SectionPageState extends State<SectionPage> {
   bool busy = false;
   int generation = 0;
   String t(String ar, String en) => widget.api.locale == 'ar' ? ar : en;
-  String get selectedProject => widget.api.project.value.id;
+  String get selectedProject => directory ? '' : widget.api.project.value.id;
   String get keyName => widget.section;
   String get title =>
       (widget.api.locale == 'ar' ? sectionArabic : sectionEnglish)[keyName]!;
@@ -181,10 +191,35 @@ class _SectionPageState extends State<SectionPage> {
     super.initState();
     widget.api.project.addListener(changed);
     load();
+    for (final resource
+        in keyName == 'users' ? ['roles', 'projects'] : <String>[]) {
+      widget.api.prepare('/api/options?resource=$resource').catchError((_) {});
+    }
+    warmCatalog();
+  }
+
+  void warmCatalog() {
+    if (!tabular) return;
+    for (var level = 1; level <= 3; level++) {
+      widget.api
+          .prepare(
+            Uri(
+              path: '/api/options',
+              queryParameters: {
+                'resource': 'boq',
+                'level': level.toString(),
+                if (selectedProject.isNotEmpty) 'project': selectedProject,
+              },
+            ).toString(),
+          )
+          .catchError((_) {});
+    }
   }
 
   void changed() {
     catalogFilters = {};
+    selections.clear();
+    warmCatalog();
     load();
   }
 
@@ -285,44 +320,104 @@ class _SectionPageState extends State<SectionPage> {
       );
       if (mounted) await load();
     } else {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (ctx) => Scaffold(
-            appBar: TrackHeader(
-              api: widget.api,
-              title: rowTitle(row),
-              trailing: keyName == 'projects' && canExport
-                  ? pdfButton(
-                      t('طباعة', 'Print'),
-                      () => previewProject(ctx, row),
-                    )
-                  : null,
-              afterChange: () => Navigator.pop(ctx),
-            ),
-            body: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      bool editing = false;
+      await showTrackSheet<void>(
+        context,
+        StatefulBuilder(
+          builder: (ctx, update) {
+            if (editing)
+              return ResourceEditor(
+                api: widget.api,
+                section: keyName,
+                profile: widget.profile,
+                row: row,
+                modal: true,
+                onSaved: (saved) async {
+                  await load(force: true);
+                  if (!ctx.mounted) return;
+                  final fresh = rows
+                      .where((r) => r['id'] == row['id'])
+                      .firstOrNull;
+                  update(() {
+                    if (fresh != null) {
+                      row = fresh;
+                      if (keyName == 'projects' &&
+                          widget.api.project.value.id == row['id'])
+                        widget.api.project.value = (
+                          id: row['id'],
+                          name: row['name'],
+                        );
+                    }
+                    editing = false;
+                  });
+                },
+              );
+            return Column(
               children: [
-                ...fields(row),
+                ListTile(
+                  title: Text(rowTitle(row)),
+                  trailing: const CloseButton(),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      ...fields(row),
+                      if (canDeleteRow(row))
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            backgroundColor: const Color(0xffffe8e8),
+                            foregroundColor: const Color(0xffa52727),
+                          ),
+                          onPressed: () async {
+                            await remove(row);
+                            if (ctx.mounted &&
+                                !rows.any((r) => r['id'] == row['id']))
+                              Navigator.pop(ctx);
+                          },
+                          child: Text(t('حذف', 'Delete')),
+                        ),
+                    ],
+                  ),
+                ),
                 if (canWrite(true) &&
                     row['is_owner'] != true &&
                     row['owner_role'] != true)
-                  FilledButton(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      editResource(row);
-                    },
-                    child: Text(t('تعديل', 'Edit')),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () => update(() => editing = true),
+                        child: Text(t('تعديل', 'Edit')),
+                      ),
+                    ),
                   ),
               ],
-            ),
-          ),
+            );
+          },
         ),
       );
     }
   }
 
+  bool canDeleteRow(Map row) {
+    if (row['is_owner'] == true ||
+        row['owner_role'] == true ||
+        keyName == 'audit')
+      return false;
+    if (keyName == 'projects') return widget.profile['is_owner'] == true;
+    final module = ['materials', 'units', 'boq'].contains(keyName)
+        ? 'boq'
+        : keyName;
+    return (widget.profile['permissions'] as List? ?? []).contains(
+      '$module.delete',
+    );
+  }
+
   bool get canExport {
+    if (['users', 'roles', 'suppliers', 'units', 'audit'].contains(keyName))
+      return false;
     final module = {'materials': 'boq', 'units': 'boq'}[keyName] ?? keyName;
     return (widget.profile['permissions'] as List? ?? []).contains(
           '$module.export',
@@ -496,10 +591,10 @@ class _SectionPageState extends State<SectionPage> {
       section: keyName,
       profile: widget.profile,
       row: row,
-      modal: tabular,
+      modal: row != null || tabular,
     );
-    final saved = tabular
-        ? await showDialog<Map>(context: context, builder: (_) => editor)
+    final saved = row != null || tabular
+        ? await showTrackSheet<Map>(context, editor)
         : await Navigator.push<bool>(
             context,
             MaterialPageRoute(builder: (_) => editor),
@@ -528,7 +623,11 @@ class _SectionPageState extends State<SectionPage> {
         resource = resourceCommands[keyName],
         session = api.session;
     final archived = keyName == 'projects';
-    var confirmed = archived ? row['archived'] != true : row['active'] == true;
+    var confirmed = archived
+        ? row['archived'] != true
+        : keyName == 'users'
+        ? row['locked'] != true
+        : row['active'] == true;
     await WidgetsBinding.instance.endOfFrame;
     try {
       while (pendingActivation[id] != confirmed && api.session == session) {
@@ -552,7 +651,11 @@ class _SectionPageState extends State<SectionPage> {
       if (mounted)
         setState(() {
           for (final current in rows.where((r) => r['id'] == id)) {
-            current[archived ? 'archived' : 'active'] = archived
+            current[archived
+                ? 'archived'
+                : keyName == 'users'
+                ? 'locked'
+                : 'active'] = archived || keyName == 'users'
                 ? !confirmed
                 : confirmed;
           }
@@ -691,6 +794,16 @@ class _SectionPageState extends State<SectionPage> {
 
   Iterable<Widget> fields(Map row) sync* {
     for (final entry in {
+      'name': t('الاسم', 'Name'),
+      'username': t('اسم المستخدم', 'Username'),
+      'whatsapp_number': t('رقم الهاتف', 'Phone'),
+      'client': t('العميل', 'Client'),
+      'details': t('التفاصيل', 'Details'),
+      'start_date': t('تاريخ البدء', 'Start date'),
+      'end_date': t('تاريخ الانتهاء', 'End date'),
+      'projects': t('المشاريع', 'Projects'),
+      'permissions': t('الصلاحيات', 'Permissions'),
+      'diff': t('التغييرات', 'Changes'),
       'code': t('الرمز', 'Code'),
       'project_name': t('المشروع', 'Project'),
       'location': t('الموقع', 'Location'),
@@ -703,6 +816,9 @@ class _SectionPageState extends State<SectionPage> {
       'job_title': t('المسمى الوظيفي', 'Job title'),
       'role_name': t('الدور', 'Role'),
       'user_name': t('الموظف', 'Employee'),
+      'ip': t('عنوان الشبكة', 'IP address'),
+      'user_agent': t('الجهاز', 'Device'),
+      'entity_id': t('السجل', 'Record'),
       'created_at': t('التاريخ', 'Date'),
       'allocated': t('المخصص', 'Allocated'),
       'requested': t('المطلوب', 'Requested'),
@@ -718,96 +834,249 @@ class _SectionPageState extends State<SectionPage> {
         subtitle: Text(
           value is bool
               ? (value ? t('نعم', 'Yes') : t('لا', 'No'))
+              : value is List
+              ? value.map((v) => v is Map ? v['name'] ?? v['id'] : v).join('، ')
+              : entry.key.endsWith('_date') || entry.key == 'created_at'
+              ? displayDate(context, value)
               : latinDigits(value.toString()),
         ),
       );
     }
   }
 
+  Future<void> chooseFilter(
+    String key,
+    String label,
+    String resource, {
+    int? level,
+  }) async {
+    final result = await showTrackSheet<List<Map>>(
+      context,
+      OptionSheet(
+        api: widget.api,
+        resource: resource,
+        title: label,
+        multi: true,
+        selectable: false,
+        initial: selections[key] ?? [],
+        filters: {
+          if (level != null) 'level': level.toString(),
+          if (level != null)
+            for (final parent in catalogLevels.take(level - 1))
+              if (selections[parent]?.isNotEmpty == true)
+                parent: selections[parent]!.map((r) => r['id']).join(','),
+          if (resource == 'boq' && selectedProject.isNotEmpty)
+            'project': selectedProject,
+        },
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      selections[key] = result;
+      if (level != null)
+        for (final child in catalogLevels.skip(level)) selections.remove(child);
+    });
+    load();
+  }
+
+  Widget filterChip(String key, String label, String resource, {int? level}) =>
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(end: 5),
+          child: TextButton(
+            style: TextButton.styleFrom(
+              backgroundColor: trackBlue.withValues(alpha: .07),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () => chooseFilter(key, label, resource, level: level),
+            child: Text(
+              label +
+                  (selections[key]?.isNotEmpty == true
+                      ? ' · ' + selections[key]!.length.toString()
+                      : ''),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ),
+      );
+  Widget directoryRow(Map row) => Column(
+    children: [
+      InkWell(
+        onTap: () => select(row),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(
+            children: [
+              Expanded(flex: 3, child: Text(rowTitle(row))),
+              if (keyName == 'users')
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    row['role_name'] ?? '',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              if (keyName == 'projects')
+                Expanded(
+                  child: Text(
+                    row['code'] ?? '',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              if (keyName == 'audit')
+                Expanded(
+                  child: Text(
+                    displayDate(context, row['created_at']),
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+              if (keyName != 'audit')
+                Switch(
+                  value:
+                      pendingActivation[row['id']] ??
+                      (keyName == 'projects'
+                          ? row['archived'] != true
+                          : keyName == 'users'
+                          ? row['locked'] != true
+                          : row['active'] == true),
+                  onChanged:
+                      canWrite(true) &&
+                          row['is_owner'] != true &&
+                          row['owner_role'] != true
+                      ? (v) => setRowActive(row, v)
+                      : null,
+                ),
+            ],
+          ),
+        ),
+      ),
+      Divider(
+        height: 1,
+        thickness: .5,
+        color: Theme.of(
+          context,
+        ).colorScheme.outlineVariant.withValues(alpha: .6),
+      ),
+    ],
+  );
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: TrackHeader(
       api: widget.api,
       title: title,
       back: widget.back,
-      trailing: report && canExport
-          ? pdfButton(
-              t('طباعة', 'Print'),
-              !busy && error.isEmpty ? printReport : null,
+      selectable: !directory,
+      trailing: canWrite(false)
+          ? TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: headerBadge,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => editResource(),
+              child: Text(t('إضافة', 'Add')),
             )
+          : report && canExport
+          ? pdfButton(t('طباعة', 'Print'), printReport)
           : null,
     ),
-    floatingActionButton: canWrite(false)
-        ? FloatingActionButton(
-            onPressed: () => editResource(),
-            tooltip: t('إضافة', 'Add'),
-            child: const Icon(Icons.add),
-          )
-        : null,
-    body: RefreshIndicator(
-      onRefresh: () => load(force: true),
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        itemCount: tabular ? 3 : rows.length + 2,
-        itemBuilder: (_, i) {
-          if (i == 0)
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    if (['boq', 'materials'].contains(keyName))
-                      Builder(
-                        builder: (anchor) => TextButton.icon(
-                          icon: const Icon(Icons.filter_list_rounded, size: 18),
-                          label: Text(
-                            t('تصفية', 'Filter') +
-                                (catalogFilters.isEmpty
-                                    ? ''
-                                    : ' (' +
-                                          catalogFilters.length.toString() +
-                                          ')'),
-                          ),
-                          onPressed: () async {
-                            final result =
-                                await anchoredPanel<Map<String, Map>>(
-                                  anchor,
-                                  CatalogFilters(
-                                    api: widget.api,
-                                    initial: catalogFilters,
-                                    materials: keyName == 'materials',
-                                  ),
-                                );
-                            if (result != null && mounted) {
-                              catalogFilters = result;
-                              load();
-                            }
-                          },
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: Column(
+            children: [
+              LiveSearch(
+                initialQuery: query,
+                label: t('بحث', 'Search'),
+                changed: (v) {
+                  query = v;
+                  load();
+                },
+              ),
+              if (directory)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          t('الاسم', 'Name'),
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ),
-                    if (keyName == 'boq' && canWrite(false))
-                      TextButton.icon(
-                        onPressed: importCatalog,
-                        icon: const Icon(Icons.upload_file),
-                        label: Text(t('استيراد', 'Import')),
+                      if (keyName == 'users')
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            t('الدور', 'Role'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      if (keyName == 'projects')
+                        Expanded(
+                          child: Text(
+                            t('الرمز', 'Code'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      SizedBox(
+                        width: 60,
+                        child: Text(
+                          keyName == 'audit'
+                              ? t('التاريخ', 'Date')
+                              : t('الحالة', 'Status'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (keyName == 'users')
+                Row(
+                  children: [
+                    filterChip('roles', t('الدور', 'Role'), 'roles'),
+                    filterChip(
+                      'projects',
+                      t('المشاريع', 'Projects'),
+                      'projects',
+                    ),
+                  ],
+                ),
+              if (tabular)
+                Row(
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      filterChip(
+                        catalogLevels[i],
+                        [
+                          t('الرئيسي', 'Main'),
+                          t('الثانوي', 'Secondary'),
+                          t('الفرعي', 'Subsection'),
+                        ][i],
+                        'boq',
+                        level: i + 1,
                       ),
                     if (canExport)
-                      TextButton.icon(
-                        icon: const Icon(Icons.download),
-                        label: Text(t('تصدير CSV', 'Export CSV')),
+                      IconButton(
+                        tooltip: t('تصدير', 'Export'),
+                        icon: const Icon(Icons.download_outlined),
                         onPressed: () => saveDownload(
                           context,
                           widget.api,
                           Uri(
-                            path: report
-                                ? '/api/reports/export'
-                                : '/api/export',
+                            path: '/api/export',
                             queryParameters: {
-                              if (!report) 'resource': keyName,
+                              'resource': keyName,
                               if (selectedProject.isNotEmpty)
                                 'project': selectedProject,
+                              ...filters,
                               if (query.isNotEmpty) 'q': query,
                             },
                           ),
@@ -817,100 +1086,102 @@ class _SectionPageState extends State<SectionPage> {
                       ),
                   ],
                 ),
-                report
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            projectName,
-                            style: Theme.of(context).textTheme.titleLarge,
+              if (keyName == 'boq' && canWrite(false))
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    onPressed: importCatalog,
+                    child: Text(t('استيراد', 'Import')),
+                  ),
+                ),
+              if (_queues.contains(keyName))
+                StatusTabs(
+                  statuses: statuses,
+                  value: statusFilter,
+                  arabic: widget.api.locale == 'ar',
+                  changed: (v) {
+                    statusFilter = v;
+                    load();
+                  },
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => load(force: true),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                if (report) ...[
+                  Text(projectName),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final e in {
+                        t('الطلبات', 'Requests'): 'request_count',
+                        t('الاستلام', 'Receipts'): 'receipt_count',
+                        t('المواد', 'Materials'): 'materials',
+                      }.entries)
+                        Chip(
+                          label: Text(
+                            e.key + '  ' + (summary[e.value] ?? 0).toString(),
                           ),
-                          if (summary.isNotEmpty)
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                for (final (label, key) in [
-                                  (t('الطلبات', 'Requests'), 'request_count'),
-                                  (t('الاستلام', 'Receipts'), 'receipt_count'),
-                                  (t('المواد', 'Materials'), 'materials'),
-                                ])
-                                  Chip(label: Text('$label  ${summary[key]}')),
-                              ],
+                        ),
+                    ],
+                  ),
+                ],
+                if (busy && rows.isEmpty) const SkeletonCards(),
+                if (tabular && rows.isNotEmpty)
+                  catalogTable()
+                else
+                  for (final row in rows)
+                    directory
+                        ? directoryRow(row)
+                        : ListTile(
+                            title: Text(rowTitle(row)),
+                            subtitle: Text(
+                              report
+                                  ? t('المطلوب', 'Requested') +
+                                        ' ' +
+                                        quantityText(row['requested'])
+                                  : row['project_name'] ??
+                                        row['user_name'] ??
+                                        '',
                             ),
-                        ],
-                      )
-                    : LiveSearch(
-                        initialQuery: query,
-                        label: t('بحث', 'Search'),
-                        changed: (v) {
-                          query = v;
-                          load();
-                        },
-                      ),
-                if (_queues.contains(keyName))
-                  StatusTabs(
-                    statuses: statuses,
-                    value: statusFilter,
-                    arabic: widget.api.locale == 'ar',
-                    changed: (v) {
-                      statusFilter = v;
-                      load();
-                    },
+                            trailing: row['status'] is int
+                                ? SizedBox(
+                                    width: 112,
+                                    child: StatusBadge(
+                                      row['status'],
+                                      widget.api.locale == 'ar',
+                                      compact: true,
+                                    ),
+                                  )
+                                : null,
+                            onTap: () => select(row),
+                          ),
+                if (error.isNotEmpty)
+                  TextButton(
+                    onPressed: load,
+                    child: Text(t('إعادة المحاولة', 'Retry')),
+                  ),
+                if (!busy && rows.isEmpty && error.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(t('لا توجد نتائج', 'No results')),
+                  ),
+                if (!busy && next != null)
+                  TextButton(
+                    onPressed: () => load(more: true),
+                    child: Text(t('المزيد', 'More')),
                   ),
               ],
-            );
-          if (tabular && i == 1) return catalogTable();
-          if (i == (tabular ? 2 : rows.length + 1)) {
-            if (busy)
-              return const Center(child: CircularProgressIndicator.adaptive());
-            if (error.isNotEmpty)
-              return TextButton(
-                onPressed: () => load(more: rows.isNotEmpty),
-                child: Text(t('إعادة المحاولة', 'Retry')),
-              );
-            if (next != null)
-              return TextButton(
-                onPressed: () => load(more: true),
-                child: Text(t('عرض المزيد', 'Load more')),
-              );
-            if (rows.isEmpty)
-              return Padding(
-                padding: const EdgeInsets.all(24),
-                child: Center(child: Text(t('لا توجد نتائج', 'No results'))),
-              );
-            return const SizedBox.shrink();
-          }
-          final row = rows[i - 1];
-          final subtitle = [
-            row['project_name'],
-            row['number'] == null ? row['code'] : null,
-            row['role_name'],
-            row['unit_name'],
-            if (keyName == 'audit') row['user_name'],
-            if (keyName == 'notifications') row['number'],
-            if (report)
-              t('المطلوب', 'Requested') +
-                  ' ' +
-                  latinDigits(row['requested'].toString()),
-          ].where((v) => v != null && v != '').join(' · ');
-          return ListTile(
-            leading: Icon(sectionIcons[keyName]),
-            title: Text(rowTitle(row)),
-            subtitle: subtitle.isEmpty ? null : Text(latinDigits(subtitle)),
-            trailing: row['status'] is int
-                ? SizedBox(
-                    width: 112,
-                    child: StatusBadge(
-                      row['status'],
-                      widget.api.locale == 'ar',
-                      compact: true,
-                    ),
-                  )
-                : const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: () => select(row),
-          );
-        },
-      ),
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -1111,32 +1382,17 @@ class _RequestDetailState extends State<RequestDetail> {
     required IconData icon,
     required VoidCallback? onPressed,
   }) {
-    if (MediaQuery.sizeOf(context).width < 390) {
-      return IconButton(
-        tooltip: label,
-        style: IconButton.styleFrom(
-          backgroundColor: Theme.of(
-            context,
-          ).colorScheme.onSurface.withValues(alpha: .08),
-        ),
-        visualDensity: VisualDensity.compact,
-        onPressed: onPressed,
-        icon: Icon(icon, size: 19),
-      );
-    }
-    return TextButton.icon(
+    return TextButton(
       style: TextButton.styleFrom(
         backgroundColor: Theme.of(
           context,
-        ).colorScheme.onSurface.withValues(alpha: .08),
+        ).colorScheme.onSurface.withValues(alpha: .07),
         foregroundColor: Theme.of(context).colorScheme.onSurface,
-        padding: const EdgeInsets.symmetric(horizontal: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         minimumSize: const Size(0, 40),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       onPressed: onPressed,
-      icon: Icon(icon, size: 16),
-      label: Text(label, style: const TextStyle(fontSize: 11)),
+      child: Text(label, style: const TextStyle(fontSize: 12)),
     );
   }
 
@@ -1166,17 +1422,6 @@ class _RequestDetailState extends State<RequestDetail> {
     if (preparingPdf) return;
     preparingPdf = true;
     try {
-      final history = [...r['history']['items']];
-      String? cursor = r['history']['next'];
-      while (cursor != null) {
-        final page = await widget.api.page(
-          '/api$path?cursor=' + Uri.encodeQueryComponent(cursor),
-        );
-        if (!mounted) return;
-        history.addAll(page['history']['items']);
-        cursor = page['history']['next'];
-      }
-      if (!mounted) return;
       final lines = r['lines'] as List;
       final prices = lines.any((l) => l['price'] != null);
       await previewDocument(
@@ -1185,110 +1430,30 @@ class _RequestDetailState extends State<RequestDetail> {
         t('طلب رقم ', 'Request ') + r['number'].toString(),
         {
           t('المشروع', 'Project'): r['project_name'],
-          t('الحالة', 'Status'): status(r['status']),
-          t('مقدم الطلب', 'Requested by'): r['created_by_name'],
           t('تاريخ الإنشاء', 'Created'): displayDate(
             context,
             r['created_at'],
             time: true,
           ),
-          t('تاريخ الحاجة', 'Required by'): displayDate(
-            context,
-            r['required_by'],
-          ),
-          t('المورد', 'Supplier'): r['supplier_name'],
-          if (r['expected_at'] != null)
-            t('التسليم المتوقع', 'Expected delivery'): displayDate(
-              context,
-              r['expected_at'],
-            ),
-          t('الوصف', 'Description'): r['notes'],
         },
         [
           DocumentTable(
             t('المواد المطلوبة', 'Requested materials'),
             [
               '#',
-              t('البند', 'BOQ'),
               t('المادة', 'Material'),
               t('الكمية', 'Quantity'),
               t('الوحدة', 'Unit'),
               if (prices) t('السعر', 'Price'),
-              t('ملاحظات', 'Notes'),
             ],
             [
               for (final (i, l) in lines.indexed)
                 [
                   i + 1,
-                  l['code'],
                   l['material_name'],
                   quantityText(l['quantity']),
                   l['unit_name'],
-                  if (prices) l['price'],
-                  l['notes'],
-                ],
-            ],
-          ),
-          if ((r['quotes'] as List? ?? []).isNotEmpty)
-            DocumentTable(
-              t('عروض الأسعار', 'Quotations'),
-              [
-                t('المورد', 'Supplier'),
-                t('التسليم المتوقع', 'Expected delivery'),
-                t('مختار', 'Selected'),
-              ],
-              [
-                for (final q in r['quotes'])
-                  [
-                    q['supplier_name'],
-                    displayDate(context, q['expected_at']),
-                    q['selected'] == true ? t('نعم', 'Yes') : t('لا', 'No'),
-                  ],
-              ],
-            ),
-          if ((r['receipts'] as List? ?? []).isNotEmpty)
-            DocumentTable(
-              t('الاستلام', 'Receipts'),
-              [
-                t('المستلم', 'Received by'),
-                t('التاريخ', 'Date'),
-                t('ملاحظات', 'Notes'),
-              ],
-              [
-                for (final e in r['receipts'])
-                  [
-                    e['received_by'],
-                    displayDate(context, e['created_at'], time: true),
-                    e['notes'],
-                  ],
-              ],
-            ),
-          if ((r['files'] as List? ?? []).isNotEmpty)
-            DocumentTable(
-              t('المرفقات', 'Attachments'),
-              [t('اسم الملف', 'Filename'), t('التاريخ', 'Date')],
-              [
-                for (final f in r['files'])
-                  [f['name'], displayDate(context, f['created_at'])],
-              ],
-            ),
-          DocumentTable(
-            t('سجل الطلب', 'Request history'),
-            [
-              t('التاريخ', 'Date'),
-              t('المستخدم', 'User'),
-              t('الحالة السابقة', 'Previous status'),
-              t('الحالة', 'Status'),
-              t('ملاحظات', 'Notes'),
-            ],
-            [
-              for (final e in history)
-                [
-                  displayDate(context, e['created_at'], time: true),
-                  e['user_name'] ?? t('النظام', 'System'),
-                  status(e['from_status']),
-                  status(e['to_status']),
-                  e['note'],
+                  if (prices) quantityText(l['price']),
                 ],
             ],
           ),
@@ -1421,7 +1586,22 @@ class _RequestDetailState extends State<RequestDetail> {
       primaryTarget = approvedTarget(request['status']);
     }
     final reject = actions['reject'] == true;
-    if (primaryAction == null && !reject) return const SizedBox.shrink();
+    final operations = {
+      'technicalReview': t('مراجعة المواد', 'Technical review'),
+      'quotations': t('تسجيل عرض السعر', 'Quotation'),
+      'payment': t('تسجيل الدفع', 'Record payment'),
+      'invoice': t('إرفاق الفاتورة', 'Attach invoice'),
+      'receive': t('استلام المواد', 'Receive materials'),
+    };
+    if (primaryAction == null &&
+        !reject &&
+        ![
+          ...operations.keys,
+          'submit',
+          'returnPricing',
+          'restore',
+        ].any((k) => actions[k] == true))
+      return const SizedBox.shrink();
 
     final dark = Theme.of(context).brightness == Brightness.dark;
     final greenBackground = dark
@@ -1476,45 +1656,107 @@ class _RequestDetailState extends State<RequestDetail> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 9, 16, 8),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (primaryAction != null)
-                Expanded(
-                  child: actionButton(
-                    label: primaryLabel!,
-                    icon: Icons.check_circle_rounded,
-                    background: greenBackground,
-                    foreground: greenForeground,
-                    onPressed: submitting
-                        ? null
-                        : () {
-                            if (primaryAction == 'overage') {
-                              openOperation(request, 'overage', primaryLabel!);
-                            } else {
-                              transition(
+              for (final action in operations.entries)
+                if (actions[action.key] == true)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xffe8f0ff),
+                          foregroundColor: trackBlue,
+                          minimumSize: const Size.fromHeight(48),
+                        ),
+                        onPressed: submitting
+                            ? null
+                            : () => openOperation(
                                 request,
-                                primaryLabel!,
-                                primaryTarget!,
-                                false,
-                              );
-                            }
-                          },
+                                action.key,
+                                action.value,
+                              ),
+                        child: Text(action.value),
+                      ),
+                    ),
                   ),
+              for (final action in [
+                ('submit', t('إرسال', 'Submit'), 12, false),
+                (
+                  'returnPricing',
+                  t('إرجاع للمشتريات', 'Return to procurement'),
+                  2,
+                  true,
                 ),
-              if (primaryAction != null && reject) const SizedBox(width: 10),
-              if (reject)
-                Expanded(
-                  child: actionButton(
-                    label: t('رفض', 'Reject'),
-                    icon: Icons.cancel_rounded,
-                    background: redBackground,
-                    foreground: redForeground,
-                    onPressed: submitting
-                        ? null
-                        : () =>
-                              transition(request, t('رفض', 'Reject'), 7, true),
+                ('restore', t('استعادة', 'Restore'), 0, false),
+              ])
+                if (actions[action.$1] == true)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: submitting
+                          ? null
+                          : () => transition(
+                              request,
+                              action.$2,
+                              action.$3,
+                              action.$4,
+                            ),
+                      child: Text(action.$2),
+                    ),
                   ),
-                ),
+              Row(
+                children: [
+                  if (primaryAction != null)
+                    Expanded(
+                      child: actionButton(
+                        label: primaryLabel!,
+                        icon: Icons.check_circle_rounded,
+                        background: greenBackground,
+                        foreground: greenForeground,
+                        onPressed: submitting
+                            ? null
+                            : () {
+                                if (primaryAction == 'overage') {
+                                  openOperation(
+                                    request,
+                                    'overage',
+                                    primaryLabel!,
+                                  );
+                                } else {
+                                  transition(
+                                    request,
+                                    primaryLabel!,
+                                    primaryTarget!,
+                                    false,
+                                  );
+                                }
+                              },
+                      ),
+                    ),
+                  if (primaryAction != null && reject)
+                    const SizedBox(width: 10),
+                  if (reject)
+                    Expanded(
+                      child: actionButton(
+                        label: t('رفض', 'Reject'),
+                        icon: Icons.cancel_rounded,
+                        background: redBackground,
+                        foreground: redForeground,
+                        onPressed: submitting
+                            ? null
+                            : () => transition(
+                                request,
+                                t('رفض', 'Reject'),
+                                7,
+                                true,
+                              ),
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
@@ -1576,7 +1818,10 @@ class _RequestDetailState extends State<RequestDetail> {
             ),
           );
         if (!s.hasData)
-          return const Center(child: CircularProgressIndicator.adaptive());
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: SkeletonCards(),
+          );
         final r = s.requireData, actions = r['actions'] as Map;
         final history = [...(r['history']['items'] as List), ...olderEvents];
         final cursor = loadedHistory ? olderCursor : r['history']['next'];
@@ -1625,6 +1870,16 @@ class _RequestDetailState extends State<RequestDetail> {
                     ),
                   if (actions['cancel'] == true)
                     PopupMenuButton<int>(
+                      position: PopupMenuPosition.under,
+                      offset: const Offset(0, 6),
+                      constraints: const BoxConstraints(
+                        minWidth: 120,
+                        maxWidth: 180,
+                      ),
+                      color: const Color(0xffffe8e8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
                       enabled: !submitting,
                       icon: const Icon(Icons.more_horiz),
                       tooltip: t('خيارات الطلب', 'Request options'),
@@ -1637,7 +1892,10 @@ class _RequestDetailState extends State<RequestDetail> {
                       itemBuilder: (_) => [
                         PopupMenuItem(
                           value: 8,
-                          child: Text(t('إلغاء الطلب', 'Cancel request')),
+                          child: Text(
+                            t('إلغاء الطلب', 'Cancel request'),
+                            style: const TextStyle(color: Color(0xffa52727)),
+                          ),
                         ),
                       ],
                     ),
@@ -1724,54 +1982,6 @@ class _RequestDetailState extends State<RequestDetail> {
                     materialRow(ctx, r['lines'][i] as Map, i),
                 ],
               ),
-              if ([
-                'submit',
-                'returnPricing',
-                'restore',
-              ].any((key) => actions[key] == true)) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final (key, label, target, reason) in [
-                      ('submit', t('إرسال', 'Submit'), 12, false),
-                      (
-                        'returnPricing',
-                        t('إرجاع للمشتريات', 'Return to procurement'),
-                        2,
-                        true,
-                      ),
-                      ('restore', t('استعادة', 'Restore'), 0, false),
-                    ])
-                      if (actions[key] == true)
-                        OutlinedButton(
-                          onPressed: submitting
-                              ? null
-                              : () => transition(r, label, target, reason),
-                          child: Text(label),
-                        ),
-                  ],
-                ),
-              ],
-              for (final action in {
-                'technicalReview': t('مراجعة المواد', 'Technical review'),
-                'quotations': t('تسجيل عرض السعر', 'Quotation'),
-                'payment': t('تسجيل الدفع', 'Record payment'),
-                'invoice': t('إرفاق الفاتورة', 'Attach invoice'),
-                'receive': t('استلام المواد', 'Receive materials'),
-              }.entries)
-                if (actions[action.key] == true)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: submitting
-                          ? null
-                          : () => openOperation(r, action.key, action.value),
-                      icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-                      label: Text(action.value),
-                    ),
-                  ),
               for (final f in r['files'] ?? [])
                 ListTile(
                   leading: const Icon(Icons.attach_file),
@@ -1837,27 +2047,20 @@ class _RequestDetailState extends State<RequestDetail> {
                                 event['to_status'],
                                 widget.api.locale == 'ar',
                               ),
-                              if (event['from_status'] != null &&
-                                  event['from_status'] != event['to_status'])
-                                Text(
-                                  t('الحالة السابقة', 'Previous status') +
-                                      ' · ' +
-                                      status(event['from_status']),
-                                  style: Theme.of(ctx).textTheme.bodySmall,
-                                ),
+                              const SizedBox(height: 6),
                               Text(
-                                [
-                                  latinDigits(
-                                    (event['user_name'] ??
-                                            t('النظام', 'System'))
-                                        .toString(),
-                                  ),
-                                  displayDate(
-                                    ctx,
-                                    event['created_at'],
-                                    time: true,
-                                  ),
-                                ].join(' · '),
+                                (event['user_name'] ?? t('النظام', 'System'))
+                                    .toString(),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                displayDate(
+                                  ctx,
+                                  event['created_at'],
+                                  time: true,
+                                ),
+                                textDirection: TextDirection.ltr,
+                                style: Theme.of(ctx).textTheme.bodySmall,
                               ),
                               if ((event['note'] ?? '') != '')
                                 Text(latinDigits(event['note'].toString())),
@@ -1876,7 +2079,7 @@ class _RequestDetailState extends State<RequestDetail> {
                         ? const SizedBox(
                             width: 15,
                             height: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: Icon(Icons.more_horiz, size: 15),
                           )
                         : Icon(
                             showAllHistory

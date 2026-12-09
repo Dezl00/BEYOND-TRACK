@@ -123,7 +123,7 @@ import UIKit
 
 
 private final class LandscapeRenderer: UIPrintPageRenderer {
-  override var paperRect: CGRect { CGRect(x: 0, y: 0, width: 841.89, height: 595.28) }
+  override var paperRect: CGRect { CGRect(x: 0, y: 0, width: 595.28, height: 841.89) }
   override var printableRect: CGRect { paperRect.insetBy(dx: 30, dy: 28) }
 }
 

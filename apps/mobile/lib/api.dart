@@ -53,7 +53,15 @@ class TrackApi {
     Map<String, dynamic>? saved;
     if (entry != null && entry.expiry.isAfter(now)) {
       if (!force &&
-          now.difference(entry.fetched) < const Duration(seconds: 45)) {
+          now.difference(entry.fetched) <
+              (path.startsWith('/api/options') ||
+                      [
+                        '/api/v1/pages/security',
+                        '/api/v1/pages/system',
+                        '/api/v1/pages/notification-preferences',
+                      ].contains(Uri.parse(path).path)
+                  ? const Duration(minutes: 15)
+                  : const Duration(seconds: 45))) {
         return entry.body;
       }
       saved = entry.body;

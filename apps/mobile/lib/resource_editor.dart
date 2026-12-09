@@ -1,3 +1,4 @@
+import 'option_sheet.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api.dart';
@@ -23,12 +24,14 @@ class ResourceEditor extends StatefulWidget {
     required this.profile,
     this.row,
     this.modal = false,
+    this.onSaved,
   });
   final TrackApi api;
   final String section;
   final Map profile;
   final Map? row;
   final bool modal;
+  final ValueChanged<Map<String, dynamic>>? onSaved;
   @override
   State<ResourceEditor> createState() => _ResourceEditorState();
 }
@@ -42,6 +45,12 @@ class _ResourceEditorState extends State<ResourceEditor> {
   @override
   void initState() {
     super.initState();
+    if (section == 'users') {
+      for (final resource in ['roles', 'projects'])
+        widget.api
+            .prepare('/api/options?resource=$resource&selectable=1')
+            .catchError((_) {});
+    }
     final row = widget.row ?? {};
     for (final key in [
       'id',
@@ -99,7 +108,9 @@ class _ResourceEditorState extends State<ResourceEditor> {
     padding: const EdgeInsets.only(bottom: 12),
     child: TextFormField(
       key: ValueKey(key),
-      initialValue: values[key]?.toString() ?? '',
+      initialValue: key == 'quantity'
+          ? quantityText(values[key])
+          : values[key]?.toString() ?? '',
       obscureText: secret,
       decoration: InputDecoration(labelText: label),
       validator: (v) =>
@@ -120,33 +131,34 @@ class _ResourceEditorState extends State<ResourceEditor> {
     int? level,
     bool multi = false,
   }) async {
-    final source = await showModalBottomSheet<Map>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: trackSurface(context),
-      builder: (_) => ResourceLookup(
+    final ids = multi
+        ? List<String>.from(values[key] ?? [])
+        : [if (values[key] != null) values[key].toString()];
+    final source = await showTrackSheet<List<Map>>(
+      context,
+      OptionSheet(
         api: widget.api,
         resource: resource,
-        level: level,
-        project:
-            values['projectId'] ??
-            widget.row?['project_id'] ??
-            widget.api.project.value.id,
         title: label,
+        multi: multi,
+        initial: [
+          for (final id in ids)
+            {'id': id, 'name': names[id] ?? widget.row?['role_name'] ?? ''},
+        ],
+        filters: {
+          if (level != null) 'level': level.toString(),
+          if (['boq', 'materials'].contains(resource) &&
+              widget.api.project.value.id.isNotEmpty)
+            'project': widget.api.project.value.id,
+        },
       ),
     );
     if (source == null || !mounted) return;
     setState(() {
-      if (multi) {
-        final ids = values[key] as List;
-        ids.contains(source['id'])
-            ? ids.remove(source['id'])
-            : ids.add(source['id']);
-      } else {
-        values[key] = source['id'];
-      }
-      names[source['id']] = source['name'];
+      values[key] = multi
+          ? source.map((r) => r['id']).toList()
+          : source.firstOrNull?['id'];
+      for (final row in source) names[row['id']] = row['name'];
     });
   }
 
@@ -193,6 +205,10 @@ class _ResourceEditorState extends State<ResourceEditor> {
         'command': resourceCommands[section],
         'data': values,
       });
+      if (mounted && widget.onSaved != null) {
+        widget.onSaved!(Map<String, dynamic>.of(values));
+        return;
+      }
       if (mounted)
         Navigator.pop(
           context,
@@ -211,41 +227,37 @@ class _ResourceEditorState extends State<ResourceEditor> {
     final title = (widget.api.locale == 'ar'
         ? sectionArabic
         : sectionEnglish)[section]!;
-    if (widget.modal)
-      return Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 640),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                title: Text(
-                  (widget.row == null
-                          ? t('إضافة', 'Add')
-                          : t('تعديل', 'Edit')) +
-                      ' · ' +
-                      title,
-                ),
-                trailing: CloseButton(
-                  onPressed: busy ? null : () => Navigator.pop(context),
-                ),
-              ),
-              Flexible(child: editor()),
-            ],
+    return Scaffold(
+      appBar: widget.modal
+          ? null
+          : TrackHeader(
+              api: widget.api,
+              title: title,
+              selectable: ![
+                'users',
+                'projects',
+                'suppliers',
+                'roles',
+                'units',
+              ].contains(section),
+            ),
+      body: Column(
+        children: [
+          if (widget.modal)
+            ListTile(title: Text(title), trailing: const CloseButton()),
+          Expanded(child: editor()),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton(
+            onPressed: busy ? null : save,
+            child: Text(t('حفظ', 'Save')),
           ),
         ),
-      );
-    return Scaffold(
-      appBar: TrackHeader(
-        api: widget.api,
-        title: (widget.api.locale == 'ar'
-            ? sectionArabic
-            : sectionEnglish)[section]!,
-        selectable: !busy,
-        afterChange: () => Navigator.pop(context),
       ),
-      body: editor(),
     );
   }
 
@@ -316,6 +328,12 @@ class _ResourceEditorState extends State<ResourceEditor> {
         ],
         if (section == 'users') ...[
           field('email', t('البريد الإلكتروني', 'Email')),
+          field('whatsappNumber', t('رقم الهاتف', 'Phone'), required: false),
+          field(
+            'whatsappCountryCode',
+            t('رمز الدولة', 'Country code'),
+            required: false,
+          ),
           field('username', t('اسم المستخدم', 'Username')),
           field('jobTitle', t('المسمى الوظيفي', 'Job title')),
           field(
@@ -332,6 +350,41 @@ class _ResourceEditorState extends State<ResourceEditor> {
             multi: true,
           ),
         ],
+        if (section == 'users') ...[
+          for (final entry in {
+            'locked': t('تعطيل الحساب', 'Disable account'),
+            'otpEnabled': t('التحقق بخطوتين', 'Two-step verification'),
+            'forcePasswordChange': t(
+              'تغيير كلمة المرور عند الدخول',
+              'Require password change',
+            ),
+            'whatsappEnabled': t('إشعارات واتساب', 'WhatsApp notifications'),
+            if (widget.profile['is_owner'] == true)
+              'otpExempt': t('إعفاء من رمز التحقق', 'Verification exemption'),
+          }.entries)
+            SwitchListTile(
+              title: Text(entry.value),
+              value: values[entry.key] == true,
+              onChanged: busy
+                  ? null
+                  : (v) => setState(() => values[entry.key] = v),
+            ),
+        ],
+        if (widget.row != null &&
+            [
+              'suppliers',
+              'roles',
+              'units',
+              'materials',
+              'boq',
+            ].contains(section))
+          SwitchListTile(
+            title: Text(t('الحالة', 'Status')),
+            value: values['active'] != false,
+            onChanged: busy
+                ? null
+                : (v) => setState(() => values['active'] = v),
+          ),
         if (section == 'roles')
           for (final permission in widget.profile['permissionCatalog'] ?? [])
             CheckboxListTile(
@@ -342,10 +395,6 @@ class _ResourceEditorState extends State<ResourceEditor> {
                 v == true ? list.add(permission) : list.remove(permission);
               }),
             ),
-        FilledButton(
-          onPressed: busy ? null : save,
-          child: Text(t('حفظ', 'Save')),
-        ),
       ],
     ),
   );
@@ -468,38 +517,52 @@ class _ResourceLookupState extends State<ResourceLookup> {
   Widget build(BuildContext context) => materialSheet
       ? materialPicker(context)
       : SafeArea(
-          child: FractionallySizedBox(
-            heightFactor: .7,
-            child: ListView(
-              padding: const EdgeInsets.all(16),
+          top: false,
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * .65,
+            child: Column(
               children: [
-                LiveSearch(
-                  initialQuery: q,
-                  label: widget.title,
-                  changed: (v) {
-                    q = v;
-                    load();
-                  },
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: LiveSearch(
+                    initialQuery: q,
+                    label: widget.api.locale == 'ar' ? 'بحث' : 'Search',
+                    changed: (v) {
+                      q = v;
+                      load();
+                    },
+                  ),
                 ),
-                for (final r in rows)
-                  ListTile(
-                    title: Text(r['name']),
-                    onTap: () => widget.onPick == null
-                        ? Navigator.pop(context, r)
-                        : widget.onPick!(r),
+                Expanded(
+                  child: ListView(
+                    children: [
+                      if (busy && rows.isEmpty) const SkeletonCards(count: 3),
+                      for (final row in rows)
+                        ListTile(
+                          title: Text(row['name']),
+                          onTap: () => widget.onPick == null
+                              ? Navigator.pop(context, row)
+                              : widget.onPick!(row),
+                        ),
+                      if (error.isNotEmpty)
+                        TextButton(
+                          onPressed: load,
+                          child: Text(
+                            widget.api.locale == 'ar'
+                                ? 'إعادة المحاولة'
+                                : 'Retry',
+                          ),
+                        ),
+                      if (!busy && next != null)
+                        TextButton(
+                          onPressed: () => load(more: true),
+                          child: Text(
+                            widget.api.locale == 'ar' ? 'المزيد' : 'More',
+                          ),
+                        ),
+                    ],
                   ),
-                if (error.isNotEmpty)
-                  TextButton(
-                    onPressed: () => load(more: rows.isNotEmpty),
-                    child: Text(
-                      widget.api.locale == 'ar' ? 'إعادة المحاولة' : 'Retry',
-                    ),
-                  ),
-                if (next != null && !busy)
-                  TextButton(
-                    onPressed: () => load(more: true),
-                    child: Text(widget.api.locale == 'ar' ? 'المزيد' : 'More'),
-                  ),
+                ),
               ],
             ),
           ),
@@ -538,12 +601,12 @@ class _ResourceLookupState extends State<ResourceLookup> {
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search),
-                    hintText: ar ? 'البحث عن مادة' : 'Search materials',
+                    hintText: ar ? 'بحث' : 'Search',
                   ),
                 ),
               ),
               const SizedBox(height: 8),
-              if (busy) const LinearProgressIndicator(minHeight: 2),
+              if (busy && rows.isEmpty) const SkeletonCards(count: 2),
               Expanded(
                 child: ListView.builder(
                   keyboardDismissBehavior:
