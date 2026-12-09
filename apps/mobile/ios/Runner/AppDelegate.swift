@@ -166,13 +166,19 @@ private final class OrderPDFPreview: UIViewController, WKNavigationDelegate {
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    webView.callAsyncJavaScript("await Promise.all([document.fonts.load('400 12px Track'), document.fonts.load('600 12px Track')]); await document.fonts.ready; return true", arguments: [:], in: nil, contentWorld: .page) { [weak self] outcome in
+    webView.callAsyncJavaScript(
+      "await Promise.all([document.fonts.load('400 12px Track'), document.fonts.load('600 12px Track')]); await document.fonts.ready; return true",
+      arguments: [:],
+      in: nil,
+      in: .page,
+      completionHandler: { [weak self] outcome in
       guard let self = self, self.parent != nil else { return }
       switch outcome {
       case .success: self.render(webView)
       case .failure: self.failed()
       }
-    }
+      }
+    )
   }
 
   private func render(_ webView: WKWebView) {
