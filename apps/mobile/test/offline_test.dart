@@ -14,7 +14,7 @@ class OfflineCache extends PageCache {
 
 class OfflineApi extends TrackApi {
   @override
-  final cache = OfflineCache();
+  final OfflineCache cache = OfflineCache();
 
   @override
   Future<Map<String, dynamic>> call(
