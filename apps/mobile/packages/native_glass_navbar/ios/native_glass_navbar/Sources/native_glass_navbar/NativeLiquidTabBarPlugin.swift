@@ -16,6 +16,8 @@ public class NativeLiquidTabBarPlugin: NSObject, FlutterPlugin {
 
     let factory = NativeTabBarFactory(messenger: registrar.messenger())
     registrar.register(factory, withId: "NativeTabBar")
+    registrar.register(NativeGlassControlFactory(messenger: registrar.messenger(), kind: .toggle), withId: "NativeGlassSwitch")
+    registrar.register(NativeGlassControlFactory(messenger: registrar.messenger(), kind: .action), withId: "NativeGlassAction")
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -41,5 +43,95 @@ public class NativeLiquidTabBarPlugin: NSObject, FlutterPlugin {
     } else {
       result(FlutterMethodNotImplemented)
     }
+  }
+}
+
+private enum GlassControlKind: Equatable { case toggle, action }
+
+private final class NativeGlassControlFactory: NSObject, FlutterPlatformViewFactory {
+  let messenger: FlutterBinaryMessenger
+  let kind: GlassControlKind
+
+  init(messenger: FlutterBinaryMessenger, kind: GlassControlKind) {
+    self.messenger = messenger
+    self.kind = kind
+    super.init()
+  }
+
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+
+  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {
+    NativeGlassControl(frame: frame, id: viewId, args: args, messenger: messenger, kind: kind)
+  }
+}
+
+private final class NativeGlassControl: NSObject, FlutterPlatformView {
+  private let container: UIView
+  private let channel: FlutterMethodChannel
+  private var toggle: UISwitch?
+
+  init(frame: CGRect, id: Int64, args: Any?, messenger: FlutterBinaryMessenger, kind: GlassControlKind) {
+    container = UIView(frame: frame)
+    container.backgroundColor = .clear
+    container.overrideUserInterfaceStyle = ((args as? [String: Any])?["dark"] as? Bool ?? false) ? .dark : .light
+    channel = FlutterMethodChannel(name: "NativeGlassControl_\(id)", binaryMessenger: messenger)
+    super.init()
+    if kind == .toggle {
+      let control = UISwitch()
+      control.onTintColor = UIColor(red: 0, green: 0.79, blue: 0.31, alpha: 1)
+      control.isOn = (args as? [String: Any])?["value"] as? Bool ?? false
+      control.isEnabled = (args as? [String: Any])?["enabled"] as? Bool ?? true
+      control.translatesAutoresizingMaskIntoConstraints = false
+      control.addTarget(self, action: #selector(toggleChanged), for: .valueChanged)
+      container.addSubview(control)
+      NSLayoutConstraint.activate([
+        control.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+        control.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+      ])
+      toggle = control
+    } else {
+      let button = UIButton(type: .system)
+      var appearance: UIButton.Configuration
+      if #available(iOS 26.0, *) {
+        appearance = .glass()
+      } else {
+        appearance = .borderless()
+      }
+      appearance.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .medium))
+      appearance.baseForegroundColor = .label
+      button.configuration = appearance
+      button.translatesAutoresizingMaskIntoConstraints = false
+      button.addTarget(self, action: #selector(actionPressed), for: .touchUpInside)
+      container.addSubview(button)
+      NSLayoutConstraint.activate([
+        button.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+        button.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+        button.topAnchor.constraint(equalTo: container.topAnchor),
+        button.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+      ])
+    }
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(nil); return }
+      if call.method == "update", let values = call.arguments as? [String: Any] {
+        if let value = values["value"] as? Bool { self.toggle?.setOn(value, animated: true) }
+        if let enabled = values["enabled"] as? Bool { self.toggle?.isEnabled = enabled }
+        if let dark = values["dark"] as? Bool { self.container.overrideUserInterfaceStyle = dark ? .dark : .light }
+        result(nil)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  func view() -> UIView { container }
+
+  @objc private func toggleChanged() {
+    channel.invokeMethod("changed", arguments: toggle?.isOn ?? false)
+  }
+
+  @objc private func actionPressed() {
+    channel.invokeMethod("pressed", arguments: nil)
   }
 }

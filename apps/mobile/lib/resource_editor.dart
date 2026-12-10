@@ -24,6 +24,8 @@ class ResourceEditor extends StatefulWidget {
     required this.profile,
     this.row,
     this.modal = false,
+    this.allowEdit = true,
+    this.onDelete,
     this.onSaved,
   });
   final TrackApi api;
@@ -31,6 +33,8 @@ class ResourceEditor extends StatefulWidget {
   final Map profile;
   final Map? row;
   final bool modal;
+  final bool allowEdit;
+  final Future<void> Function()? onDelete;
   final ValueChanged<Map<String, dynamic>>? onSaved;
   @override
   State<ResourceEditor> createState() => _ResourceEditorState();
@@ -233,10 +237,36 @@ class _ResourceEditorState extends State<ResourceEditor> {
     final title = (widget.api.locale == 'ar'
         ? sectionArabic
         : sectionEnglish)[section]!;
+    final action = SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: FilledButton(
+          onPressed: busy ? null : editing ? save : () => setState(() => editing = true),
+          child: Text(editing ? t('حفظ', 'Save') : t('تعديل', 'Edit')),
+        ),
+      ),
+    );
+    if (widget.modal) {
+      return Material(
+        color: trackSurface(context),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(title: Text(title), trailing: const CloseButton()),
+            Flexible(child: AbsorbPointer(absorbing: !editing, child: editor())),
+            if (widget.onDelete != null)
+              TextButton(
+                onPressed: busy ? null : widget.onDelete,
+                child: Text(t('حذف', 'Delete')),
+              ),
+            if (widget.allowEdit) action,
+          ],
+        ),
+      );
+    }
     return Scaffold(
-      appBar: widget.modal
-          ? null
-          : TrackHeader(
+      appBar: TrackHeader(
               api: widget.api,
               title: title,
               selectable: ![
@@ -249,21 +279,10 @@ class _ResourceEditorState extends State<ResourceEditor> {
             ),
       body: Column(
         children: [
-          if (widget.modal)
-            ListTile(title: Text(title), trailing: const CloseButton()),
           Expanded(child: AbsorbPointer(absorbing: !editing, child: editor())),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: FilledButton(
-            onPressed: busy ? null : editing ? save : () => setState(() => editing = true),
-            child: Text(editing ? t('حفظ', 'Save') : t('تعديل', 'Edit')),
-          ),
-        ),
-      ),
+      bottomNavigationBar: widget.allowEdit ? action : null,
     );
   }
 
@@ -289,10 +308,10 @@ class _ResourceEditorState extends State<ResourceEditor> {
             ),
           field('details', t('التفاصيل', 'Details'), required: false),
           if (widget.row != null)
-            SwitchListTile(
+            GlassSwitchListTile(
               title: Text(t('أرشفة المشروع', 'Archive project')),
               value: values['archived'] == true,
-              onChanged: (v) => setState(() => values['archived'] = v),
+              onChanged: editing && !busy ? (v) => setState(() => values['archived'] = v) : null,
             ),
         ],
         if (section == 'units') field('symbol', t('الرمز', 'Symbol')),
@@ -368,10 +387,10 @@ class _ResourceEditorState extends State<ResourceEditor> {
             if (widget.profile['is_owner'] == true)
               'otpExempt': t('إعفاء من رمز التحقق', 'Verification exemption'),
           }.entries)
-            SwitchListTile(
+            GlassSwitchListTile(
               title: Text(entry.value),
               value: values[entry.key] == true,
-              onChanged: busy
+              onChanged: busy || !editing
                   ? null
                   : (v) => setState(() => values[entry.key] = v),
             ),
@@ -384,10 +403,10 @@ class _ResourceEditorState extends State<ResourceEditor> {
               'materials',
               'boq',
             ].contains(section))
-          SwitchListTile(
+          GlassSwitchListTile(
             title: Text(t('الحالة', 'Status')),
             value: values['active'] != false,
-            onChanged: busy
+            onChanged: busy || !editing
                 ? null
                 : (v) => setState(() => values['active'] = v),
           ),
@@ -524,9 +543,10 @@ class _ResourceLookupState extends State<ResourceLookup> {
       ? materialPicker(context)
       : SafeArea(
           top: false,
-          child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * .65,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .70),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
                   padding: const EdgeInsets.all(16),
@@ -539,8 +559,9 @@ class _ResourceLookupState extends State<ResourceLookup> {
                     },
                   ),
                 ),
-                Expanded(
+                Flexible(
                   child: ListView(
+                    shrinkWrap: true,
                     children: [
                       if (busy && rows.isEmpty) const SkeletonCards(count: 3),
                       for (final row in rows)
@@ -582,9 +603,10 @@ class _ResourceLookupState extends State<ResourceLookup> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: FractionallySizedBox(
-          heightFactor: .78,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: (MediaQuery.sizeOf(context).height * .70 - MediaQuery.viewInsetsOf(context).bottom).clamp(0.0, double.infinity).toDouble()),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
@@ -613,8 +635,9 @@ class _ResourceLookupState extends State<ResourceLookup> {
               ),
               const SizedBox(height: 8),
               if (busy && rows.isEmpty) const SkeletonCards(count: 2),
-              Expanded(
+              Flexible(
                 child: ListView.builder(
+                  shrinkWrap: true,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.symmetric(horizontal: 12),

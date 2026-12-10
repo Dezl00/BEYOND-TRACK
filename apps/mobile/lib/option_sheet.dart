@@ -92,6 +92,7 @@ class _OptionSheetState extends State<OptionSheet> {
   Widget build(BuildContext context) => SafeArea(
     top: false,
     child: Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -118,8 +119,9 @@ class _OptionSheetState extends State<OptionSheet> {
             },
           ),
         ),
-        Expanded(
+        Flexible(
           child: ListView(
+            shrinkWrap: true,
             children: [
               if (busy && rows.isEmpty)
                 const Padding(

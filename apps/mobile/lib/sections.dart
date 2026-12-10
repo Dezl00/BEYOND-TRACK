@@ -319,6 +319,29 @@ class _SectionPageState extends State<SectionPage> {
         row[keyName == 'notifications' ? 'request_id' : 'id'],
       );
       if (mounted) await load();
+    } else if (resourceCommands.containsKey(keyName)) {
+      final saved = await showTrackSheet<Map>(
+        context,
+        ResourceEditor(
+          api: widget.api,
+          section: keyName,
+          profile: widget.profile,
+          row: row,
+          modal: true,
+          allowEdit: canWrite(true) && row['is_owner'] != true && row['owner_role'] != true,
+          onDelete: canDeleteRow(row) ? () async {
+            await remove(row);
+            if (mounted && !rows.any((item) => item['id'] == row['id'])) Navigator.pop(context);
+          } : null,
+        ),
+        height: .70,
+      );
+      if (saved != null && mounted) {
+        if (keyName == 'projects' && widget.api.project.value.id == row['id']) {
+          widget.api.project.value = (id: row['id'], name: saved['name'] ?? row['name']);
+        }
+        await load(force: true);
+      }
     } else {
       bool editing = false;
       await showTrackSheet<void>(
@@ -729,13 +752,12 @@ class _SectionPageState extends State<SectionPage> {
                 else
                   cell(row['name']),
                 DataCell(
-                  Switch(
+                  GlassSwitch(
                     value:
                         pendingActivation[row['id']] ??
                         (project
                             ? row['archived'] != true
                             : row['active'] == true),
-                    activeTrackColor: Colors.black,
                     onChanged: edit ? (v) => setRowActive(row, v) : null,
                   ),
                 ),
@@ -941,7 +963,7 @@ class _SectionPageState extends State<SectionPage> {
                   ),
                 ),
               if (keyName != 'audit')
-                Switch(
+                GlassSwitch(
                   value:
                       pendingActivation[row['id']] ??
                       (keyName == 'projects'

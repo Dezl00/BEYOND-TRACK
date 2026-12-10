@@ -1,11 +1,85 @@
 import 'dart:async';
 export 'mobile_surfaces.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'section_labels.dart';
 
 const trackBlue = Color(0xff0759ea);
 const trackGreen = Color(0xff198451);
+
+class GlassSwitch extends StatefulWidget {
+  const GlassSwitch({super.key, required this.value, required this.onChanged});
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  State<GlassSwitch> createState() => _GlassSwitchState();
+}
+
+class _GlassSwitchState extends State<GlassSwitch> {
+  MethodChannel? channel;
+
+  @override
+  void didUpdateWidget(GlassSwitch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value || oldWidget.onChanged != widget.onChanged) {
+      channel?.invokeMethod('update', {'value': widget.value, 'enabled': widget.onChanged != null, 'dark': Theme.of(context).brightness == Brightness.dark});
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    channel?.invokeMethod('update', {'dark': Theme.of(context).brightness == Brightness.dark});
+  }
+
+  @override
+  void dispose() {
+    channel?.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    toggled: widget.value,
+    enabled: widget.onChanged != null,
+    child: defaultTargetPlatform == TargetPlatform.iOS
+        ? SizedBox(
+            width: 60,
+            height: 38,
+            child: UiKitView(
+              viewType: 'NativeGlassSwitch',
+              creationParams: {'value': widget.value, 'enabled': widget.onChanged != null, 'dark': Theme.of(context).brightness == Brightness.dark},
+              creationParamsCodec: const StandardMessageCodec(),
+              onPlatformViewCreated: (id) {
+                channel = MethodChannel('NativeGlassControl_$id');
+                channel!.setMethodCallHandler((call) async {
+                  if (call.method == 'changed') widget.onChanged?.call(call.arguments == true);
+                });
+              },
+            ),
+          )
+        : Switch(
+            value: widget.value,
+            activeTrackColor: const Color(0xff00c94f),
+            onChanged: widget.onChanged,
+          ),
+  );
+}
+class GlassSwitchListTile extends StatelessWidget {
+  const GlassSwitchListTile({super.key, required this.title, required this.value, required this.onChanged});
+  final Widget title;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    title: title,
+    trailing: GlassSwitch(value: value, onChanged: onChanged),
+  );
+}
 
 Color trackSurface(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
@@ -1055,7 +1129,7 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
       child: Material(
         color: trackSurface(context),
         child: SizedBox(
-          height: 390 + MediaQuery.paddingOf(context).bottom,
+          height: (390 + MediaQuery.paddingOf(context).bottom).clamp(0.0, MediaQuery.sizeOf(context).height * .70).toDouble(),
           child: Column(
             children: [
               const SizedBox(height: 10),

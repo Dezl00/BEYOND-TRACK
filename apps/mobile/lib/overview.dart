@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import 'package:native_glass_navbar/native_glass_navbar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'api.dart';
 import 'track_widgets.dart';
 import 'request_form.dart';
@@ -310,12 +311,11 @@ class _OverviewState extends State<Overview> {
                               if (canCreate && widget.queue != null) ...[
                                 Padding(
                                   padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-                                  child: SizedBox(height: 49, child: Center(child: _FallbackGlassAction(
+                                  child: SizedBox(height: 49, child: Center(child: _NativeGlassAction(
                                     onPressed: createRequest,
-                                    arabic: widget.arabic,
                                   ))),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 5),
                               ],
                               Expanded(
                                 child: NativeGlassNavBar(
@@ -450,9 +450,10 @@ class _OverviewState extends State<Overview> {
                 ),
         ),
         floatingActionButton: !ios && canCreate && widget.queue != null
-            ? _FallbackGlassAction(
+            ? FloatingActionButton(
                 onPressed: createRequest,
-                arabic: widget.arabic,
+                tooltip: widget.arabic ? 'طلب جديد' : 'New request',
+                child: const Icon(Icons.add_rounded),
               )
             : null,
         body: ClipRect(
@@ -725,37 +726,43 @@ class _OverviewState extends State<Overview> {
   }
 }
 
-class _FallbackGlassAction extends StatelessWidget {
-  const _FallbackGlassAction({required this.onPressed, required this.arabic});
+class _NativeGlassAction extends StatefulWidget {
+  const _NativeGlassAction({required this.onPressed});
   final VoidCallback onPressed;
-  final bool arabic;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: arabic ? 'طلب جديد' : 'New request',
-    child: ClipOval(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Material(
-          color: Theme.of(context).colorScheme.surface.withValues(alpha: .48),
-          shape: CircleBorder(
-            side: BorderSide(
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: .14),
-            ),
-          ),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onPressed,
-            child: const SizedBox(
-              width: 48,
-              height: 48,
-              child: Icon(Icons.add_rounded, color: Color(0xff0759ea)),
-            ),
-          ),
-        ),
-      ),
+  State<_NativeGlassAction> createState() => _NativeGlassActionState();
+}
+
+class _NativeGlassActionState extends State<_NativeGlassAction> {
+  MethodChannel? channel;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    channel?.invokeMethod('update', {'dark': Theme.of(context).brightness == Brightness.dark});
+  }
+
+  @override
+  void dispose() {
+    channel?.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 49,
+    height: 49,
+    child: UiKitView(
+      viewType: 'NativeGlassAction',
+      creationParams: {'dark': Theme.of(context).brightness == Brightness.dark},
+      creationParamsCodec: const StandardMessageCodec(),
+      onPlatformViewCreated: (id) {
+        channel = MethodChannel('NativeGlassControl_$id');
+        channel!.setMethodCallHandler((call) async {
+          if (call.method == 'pressed') widget.onPressed();
+        });
+      },
     ),
   );
 }

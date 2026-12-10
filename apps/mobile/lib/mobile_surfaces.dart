@@ -5,7 +5,7 @@ const headerBadge = Color(0x2effffff);
 Future<T?> showTrackSheet<T>(
   BuildContext context,
   Widget child, {
-  double height = .58,
+  double height = .70,
 }) => showModalBottomSheet<T>(
   context: context,
   isScrollControlled: true,
@@ -20,7 +20,9 @@ Future<T?> showTrackSheet<T>(
   builder: (ctx) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
     child: ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * height),
+      constraints: BoxConstraints(
+        maxHeight: (MediaQuery.sizeOf(ctx).height * height.clamp(0.0, .70).toDouble() - MediaQuery.viewInsetsOf(ctx).bottom).clamp(0.0, double.infinity).toDouble(),
+      ),
       child: child,
     ),
   ),

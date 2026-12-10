@@ -85,6 +85,10 @@ class _RequestsListState extends State<RequestsList> {
     setState(() {
       busy = true;
       error = '';
+      if (reset) {
+        rows.clear();
+        next = null;
+      }
     });
     void apply(Map<String, dynamic> data) {
       if (!mounted || version != generation) return;
@@ -103,7 +107,7 @@ class _RequestsListState extends State<RequestsList> {
         await widget.api.page(
           path,
           force: force,
-          preview: reset ? apply : null,
+          preview: reset && fromDate == null && toDate == null ? apply : null,
         ),
       );
     } catch (e) {
@@ -142,13 +146,18 @@ class _RequestsListState extends State<RequestsList> {
       fromDate = result.from;
       toDate = result.to;
     });
-    rows.clear();
-    next = null;
-    load(reset: true, force: true);
+    await load(reset: true, force: true);
   }
 
   Widget dateFilterButton(BuildContext context) {
     final selected = datePreset != 'all';
+    final label = switch (datePreset) {
+      'today' => t('اليوم', 'Today'),
+      'week' => t('7 أيام', '7 days'),
+      'month' => t('30 يومًا', '30 days'),
+      'custom' => t('فترة مخصصة', 'Custom'),
+      _ => t('التاريخ', 'Date'),
+    };
     return Tooltip(
       message: t('فلترة حسب التاريخ', 'Filter by date'),
       child: Material(
@@ -168,8 +177,7 @@ class _RequestsListState extends State<RequestsList> {
               children: [
                 const Icon(Icons.calendar_today_outlined, size: 15, color: Colors.black),
                 const SizedBox(width: 4),
-                Text(t('التاريخ', 'Date'), style: const TextStyle(fontSize: 12, color: Colors.black)),
-                if (selected) const Text(' ·', style: TextStyle(color: Colors.black)),
+                Text(label, style: TextStyle(fontSize: 12, color: selected ? Colors.black : Colors.black87)),
                 const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Colors.black),
               ],
             ),
@@ -377,6 +385,16 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
   String t(String ar, String en) => widget.arabic ? ar : en;
 
   static const presets = ['all', 'today', 'week', 'month', 'custom'];
+  _DateFilter resultFor(String value) {
+    final today = _riyadhToday();
+    return switch (value) {
+      'today' => (preset: value, from: today, to: today),
+      'week' => (preset: value, from: today.subtract(const Duration(days: 6)), to: today),
+      'month' => (preset: value, from: today.subtract(const Duration(days: 29)), to: today),
+      'custom' => (preset: value, from: from, to: to),
+      _ => (preset: 'all', from: null, to: null),
+    };
+  }
   String label(String value) => switch (value) {
     'all' => t('كل الطلبات', 'Any time'),
     'today' => t('اليوم', 'Today'),
@@ -412,22 +430,11 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
       borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
       child: Material(
         color: trackSurface(context),
-        child: SizedBox(
-          height: (preset == 'custom' ? 580.0 : 440.0).clamp(
-            0.0,
-            MediaQuery.sizeOf(context).height * .85,
-          ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .70),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurface.withValues(alpha: .25),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 12, 8),
                 child: Row(
@@ -450,8 +457,9 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                   ],
                 ),
               ),
-              Expanded(
+              Flexible(
                 child: ListView(
+                  shrinkWrap: true,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   children: [
                     for (final option in presets)
@@ -459,7 +467,13 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                         context,
                         title: label(option),
                         selected: preset == option,
-                        onTap: () => setState(() => preset = option),
+                        onTap: () {
+                          if (option == 'custom') {
+                            setState(() => preset = option);
+                          } else {
+                            Navigator.pop(context, resultFor(option));
+                          }
+                        },
                       ),
                     if (preset == 'custom') ...[
                       _rangeTile(
@@ -515,25 +529,7 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                           ),
                         ),
                         onPressed: () {
-                          final today = _riyadhToday();
-                          final range = switch (preset) {
-                            'today' => (from: today, to: today),
-                            'week' => (
-                              from: today.subtract(const Duration(days: 6)),
-                              to: today,
-                            ),
-                            'month' => (
-                              from: today.subtract(const Duration(days: 29)),
-                              to: today,
-                            ),
-                            'custom' => (from: from, to: to),
-                            _ => (from: null, to: null),
-                          };
-                          Navigator.pop(context, (
-                            preset: preset,
-                            from: range.from,
-                            to: range.to,
-                          ));
+                          Navigator.pop(context, resultFor(preset));
                         },
                         child: Text(t('تطبيق', 'Apply')),
                       ),

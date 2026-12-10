@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'sections.dart';
 import 'track_widgets.dart';
 import 'page_motion.dart';
@@ -960,33 +959,15 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     String firstLabel,
     String secondLabel,
     ValueChanged<bool> change,
-  ) => CupertinoSlidingSegmentedControl<bool>(
-    groupValue: value,
-    thumbColor: blue,
-    children: {
-      for (final entry in [
-        (true, first, firstLabel),
-        (false, second, secondLabel),
-      ])
-        entry.$1: Tooltip(
-          message: entry.$3,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-            child: Icon(
-              entry.$2,
-              size: 21,
-              color: value == entry.$1
-                  ? Colors.white
-                  : dark
-                  ? Colors.white70
-                  : Colors.black54,
-            ),
-          ),
-        ),
-    },
-    onValueChanged: (v) {
-      if (v != null) change(v);
-    },
+  ) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(value ? first : second, size: 19),
+      const SizedBox(width: 6),
+      Text(value ? firstLabel : secondLabel),
+      const SizedBox(width: 8),
+      GlassSwitch(value: value, onChanged: change),
+    ],
   );
 
   Widget account(BuildContext context) {
@@ -1095,7 +1076,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 builder: (ctx, update) {
                   final ar = Localizations.localeOf(ctx).languageCode == 'ar';
                   final night = Theme.of(ctx).brightness == Brightness.dark;
-                  return ListView(
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       ListTile(
                         title: Text(ar ? 'اللغة' : 'Language'),
@@ -1173,7 +1155,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                             ? null
                             : ValueListenableBuilder(
                                 valueListenable: pushState,
-                                builder: (ctx, state, _) => SwitchListTile(
+                                builder: (ctx, state, _) => GlassSwitchListTile(
                                   title: Text(
                                     t('إشعارات الجهاز', 'Push notifications'),
                                   ),

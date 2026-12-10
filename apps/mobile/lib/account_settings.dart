@@ -174,7 +174,7 @@ class _AccountSettingsState extends State<AccountSettings> {
   }
 
   Widget toggle(String label, bool value, ValueChanged<bool>? change) =>
-      SwitchListTile(
+      GlassSwitchListTile(
         title: Text(label),
         value: value,
         onChanged: busy ? null : change,
