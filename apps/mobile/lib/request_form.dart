@@ -37,6 +37,8 @@ class RequestForm extends StatefulWidget {
 }
 
 class _RequestFormState extends State<RequestForm> {
+  bool edgeSwipe = false;
+  double backSwipe = 0;
   final lines = <String, Map<String, String>>{};
   final scope = TextEditingController();
   late var project = (id: widget.project, name: widget.api.project.value.name);
@@ -225,7 +227,7 @@ class _RequestFormState extends State<RequestForm> {
 
   String quantity(Map<String, String> line) =>
       latinDigits(line['quantity'] ?? '').trim().replaceAll('٫', '.');
-  Future<void> review() async {
+  Future<void> sendRequest() async {
     if (busy) return;
     FocusScope.of(context).unfocus();
     if (project.id.isEmpty ||
@@ -245,83 +247,6 @@ class _RequestFormState extends State<RequestForm> {
       );
       return;
     }
-    final confirm = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: trackSurface(context),
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * .70,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    t('مراجعة الطلب', 'Review request'),
-                    style: Theme.of(ctx).textTheme.titleLarge,
-                  ),
-                ),
-              ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.business_outlined),
-                      title: Text(project.name),
-                      subtitle: Text(scope.text.trim()),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.event_outlined),
-                      title: Text(
-                        t('تاريخ التوريد المطلوب', 'Requested delivery'),
-                      ),
-                      subtitle: Text(
-                        requiredBy.isEmpty
-                            ? t('غير محدد', 'Not specified')
-                            : requiredBy,
-                      ),
-                    ),
-                    for (final line in lines.values)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(line['name']!),
-                        subtitle: (line['notes'] ?? '').isEmpty
-                            ? null
-                            : Text(line['notes']!),
-                        trailing: Text(
-                          t('الكمية', 'Qty') + '  ' + quantity(line),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              buttons(
-                t('تأكيد الإرسال', 'Confirm submission'),
-                () => Navigator.pop(ctx, true),
-                t('تعديل', 'Edit'),
-                () => Navigator.pop(ctx, false),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (confirm != true || !mounted) return;
     setState(() => busy = true);
     try {
       await widget.queue.submit({
@@ -345,31 +270,6 @@ class _RequestFormState extends State<RequestForm> {
       }
     }
   }
-
-  Widget buttons(
-    String primary,
-    VoidCallback? onPrimary,
-    String secondary,
-    VoidCallback? onSecondary,
-  ) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-    child: Row(
-      children: [
-        Expanded(
-          flex: 2,
-          child: FilledButton(onPressed: onPrimary, child: Text(primary)),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: OutlinedButton(
-            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-            onPressed: onSecondary,
-            child: Text(secondary),
-          ),
-        ),
-      ],
-    ),
-  );
 
   Widget panel(Widget child) => Material(
     color: trackSurface(context),
@@ -401,30 +301,37 @@ class _RequestFormState extends State<RequestForm> {
           trailing: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(context).width * .42,
-                ),
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    backgroundColor: headerBadge,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: ready && !busy ? changeProject : null,
-                  icon: const Icon(Icons.expand_more, size: 18),
-                  label: Text(
-                    project.name.isEmpty
-                        ? t('اختيار المشروع', 'Choose project')
-                        : project.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+              child: GlassHeaderButton(
+                symbol: 'chevron.down',
+                title: project.name.isEmpty
+                    ? t('اختيار المشروع', 'Choose project')
+                    : project.name,
+                width: MediaQuery.sizeOf(context).width * .42,
+                onPressed: ready && !busy ? changeProject : null,
               ),
             ),
           ),
         ),
-        body: !ready
+        body: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: (details) {
+            final width = MediaQuery.sizeOf(context).width;
+            edgeSwipe = widget.arabic
+                ? details.localPosition.dx >= width - 32
+                : details.localPosition.dx <= 32;
+            backSwipe = 0;
+          },
+          onHorizontalDragUpdate: (details) {
+            if (edgeSwipe) {
+              backSwipe += details.delta.dx * (widget.arabic ? -1 : 1);
+            }
+          },
+          onHorizontalDragEnd: (_) {
+            if (edgeSwipe && backSwipe >= 72) leave();
+            edgeSwipe = false;
+            backSwipe = 0;
+          },
+          child: !ready
             ? Center(
                 child: restoreFailed
                     ? TextButton(
@@ -573,15 +480,18 @@ class _RequestFormState extends State<RequestForm> {
                     ),
                 ],
               ),
+        ),
         bottomNavigationBar: Material(
           color: trackSurface(context),
           child: SafeArea(
             top: false,
-            child: buttons(
-              t('إرسال', 'Submit'),
-              ready && !busy ? review : null,
-              t('إلغاء', 'Cancel'),
-              busy ? null : leave,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SlideToSend(
+                label: t('اسحب للإرسال', 'Slide to send'),
+                busy: !ready || busy,
+                onSubmit: sendRequest,
+              ),
             ),
           ),
         ),

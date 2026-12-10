@@ -361,13 +361,11 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
     Widget notificationButton() => notifications == null
         ? const SizedBox(width: 40)
         : Builder(
-            builder: (anchor) => IconButton(
-              tooltip: api.locale == 'ar' ? 'الإشعارات' : 'Notifications',
-              style: IconButton.styleFrom(
-                backgroundColor: badgeColor,
-                foregroundColor: badgeInk,
-              ),
-              visualDensity: VisualDensity.compact,
+            builder: (anchor) => GlassHeaderButton(
+              symbol: 'bell',
+              semanticLabel: api.locale == 'ar' ? 'الإشعارات' : 'Notifications',
+              width: 42,
+              height: 42,
               onPressed: () async {
                 final result = await anchoredPanel<String>(
                   anchor,
@@ -381,7 +379,6 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
                   onRequest?.call(result);
                 }
               },
-              icon: const Icon(Icons.notifications_none_rounded, size: 23),
             ),
           );
 
@@ -508,35 +505,21 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
     Color badgeInk,
   ) => ValueListenableBuilder(
     valueListenable: api.project,
-    builder: (ctx, value, _) => ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(ctx).width * .40),
-      child: TextButton(
-        style: TextButton.styleFrom(
-          backgroundColor: badgeColor,
-          foregroundColor: badgeInk,
-        ),
+    builder: (ctx, value, _) {
+      final label = value.name.isEmpty
+          ? (api.locale == 'ar' ? 'كل المشاريع' : 'All projects')
+          : value.name;
+      return GlassHeaderButton(
+        symbol: 'chevron.down',
+        title: label,
+        width: (label.length * 9.0 + 44).clamp(104.0, MediaQuery.sizeOf(ctx).width * .40).toDouble(),
         onPressed: () async {
           final old = api.project.value.id;
           await chooseProject(ctx, api);
           if (ctx.mounted && old != api.project.value.id) afterChange?.call();
         },
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                value.name.isEmpty
-                    ? (api.locale == 'ar' ? 'كل المشاريع' : 'All projects')
-                    : value.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const Icon(Icons.expand_more, size: 18),
-          ],
-        ),
-      ),
-    ),
+      );
+    },
   );
 }
 

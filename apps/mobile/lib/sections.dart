@@ -999,13 +999,11 @@ class _SectionPageState extends State<SectionPage> {
       back: widget.back,
       selectable: !directory,
       trailing: canWrite(false)
-          ? TextButton(
-              style: TextButton.styleFrom(
-                backgroundColor: headerBadge,
-                foregroundColor: Colors.white,
-              ),
+          ? GlassHeaderButton(
+              symbol: 'plus',
+              title: t('إضافة', 'Add'),
+              width: 86,
               onPressed: () => editResource(),
-              child: Text(t('إضافة', 'Add')),
             )
           : report && canExport
           ? pdfButton(t('طباعة', 'Print'), printReport)

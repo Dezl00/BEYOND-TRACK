@@ -457,6 +457,14 @@ class _RequestOperationState extends State<RequestOperation> {
       api: widget.api,
       title: widget.title,
       selectable: false,
+      titleContent: Row(
+        textDirection: TextDirection.ltr,
+        children: [
+          Text(latinDigits(widget.request['number'].toString()), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const Spacer(),
+          Flexible(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14))),
+        ],
+      ),
     ),
     bottomNavigationBar: SafeArea(
       top: false,
@@ -472,32 +480,44 @@ class _RequestOperationState extends State<RequestOperation> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(
-          latinDigits(widget.request['number'].toString()),
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 16),
         Row(
           children: [
             Expanded(
               child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: const Color(0xffeeeeee),
+                  foregroundColor: Colors.black,
+                  side: BorderSide.none,
+                  minimumSize: const Size.fromHeight(42),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
                 onPressed: busy ? null : chooseSupplier,
-                child: Text(
-                  supplierName.isEmpty ? t('المورد', 'Supplier') : supplierName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Row(children: [
+                  const Icon(Icons.storefront_outlined, size: 18),
+                  const SizedBox(width: 5),
+                  Expanded(child: Text(supplierName.isEmpty ? t('المورد', 'Supplier') : supplierName, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                ],
                 ),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: OutlinedButton(
-                onPressed: busy ? null : chooseDelivery,
-                child: Text(
-                  date.isEmpty
-                      ? t('تاريخ التوريد', 'Delivery date')
-                      : displayDate(context, date),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: const Color(0xffeeeeee),
+                  foregroundColor: Colors.black,
+                  side: BorderSide.none,
+                  minimumSize: const Size.fromHeight(42),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
+                onPressed: busy ? null : chooseDelivery,
+                child: Row(children: [
+                  const Icon(Icons.calendar_month_outlined, size: 18),
+                  const SizedBox(width: 5),
+                  Expanded(child: Text(date.isEmpty ? t('تاريخ التوريد', 'Delivery date') : displayDate(context, date), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                ]),
               ),
             ),
           ],

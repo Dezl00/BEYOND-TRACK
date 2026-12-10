@@ -71,6 +71,7 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
   private let container: UIView
   private let channel: FlutterMethodChannel
   private var toggle: UISwitch?
+  private var actionButton: UIButton?
 
   init(frame: CGRect, id: Int64, args: Any?, messenger: FlutterBinaryMessenger, kind: GlassControlKind) {
     container = UIView(frame: frame)
@@ -99,9 +100,16 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
       } else {
         appearance = .borderless()
       }
-      appearance.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .medium))
+      let options = args as? [String: Any] ?? [:]
+      let symbol = options["symbol"] as? String ?? "plus"
+      appearance.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium))
+      appearance.title = options["title"] as? String
+      appearance.imagePlacement = symbol == "plus" ? .leading : .trailing
       appearance.baseForegroundColor = .label
       button.configuration = appearance
+      button.accessibilityLabel = options["accessibilityLabel"] as? String ?? options["title"] as? String ?? symbol
+      button.semanticContentAttribute = (options["rtl"] as? Bool ?? false) ? .forceRightToLeft : .forceLeftToRight
+      button.isEnabled = options["enabled"] as? Bool ?? true
       button.translatesAutoresizingMaskIntoConstraints = false
       button.addTarget(self, action: #selector(actionPressed), for: .touchUpInside)
       container.addSubview(button)
@@ -111,6 +119,7 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
         button.topAnchor.constraint(equalTo: container.topAnchor),
         button.bottomAnchor.constraint(equalTo: container.bottomAnchor),
       ])
+      actionButton = button
     }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { result(nil); return }
@@ -118,6 +127,16 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
         if let value = values["value"] as? Bool { self.toggle?.setOn(value, animated: true) }
         if let enabled = values["enabled"] as? Bool { self.toggle?.isEnabled = enabled }
         if let dark = values["dark"] as? Bool { self.container.overrideUserInterfaceStyle = dark ? .dark : .light }
+        if let button = self.actionButton, var appearance = button.configuration {
+          if let title = values["title"] as? String { appearance.title = title.isEmpty ? nil : title }
+          if let symbol = values["symbol"] as? String {
+            appearance.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium))
+          }
+          button.configuration = appearance
+        }
+        if let rtl = values["rtl"] as? Bool { self.actionButton?.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight }
+        if let label = values["accessibilityLabel"] as? String { self.actionButton?.accessibilityLabel = label }
+        if let enabled = values["enabled"] as? Bool { self.actionButton?.isEnabled = enabled }
         result(nil)
       } else {
         result(FlutterMethodNotImplemented)

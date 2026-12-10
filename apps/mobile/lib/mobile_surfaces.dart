@@ -109,20 +109,51 @@ class SlideToSend extends StatefulWidget {
   State<SlideToSend> createState() => _SlideToSendState();
 }
 
-class _SlideToSendState extends State<SlideToSend> {
+class _SlideToSendState extends State<SlideToSend>
+    with SingleTickerProviderStateMixin {
   double progress = 0;
   bool sending = false;
+  bool dragging = false;
+  late final AnimationController arrows = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1350),
+  )..repeat();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      arrows.stop();
+    } else if (!arrows.isAnimating) {
+      arrows.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    arrows.dispose();
+    super.dispose();
+  }
+
+  void reset() => setState(() {
+    dragging = false;
+    progress = 0;
+  });
+
   Future<void> send() async {
     if (sending || widget.busy) return;
-    setState(() => sending = true);
+    setState(() {
+      dragging = false;
+      sending = true;
+      progress = 1;
+    });
     try {
       await widget.onSubmit();
     } finally {
-      if (mounted)
-        setState(() {
-          sending = false;
-          progress = 0;
-        });
+      if (mounted) {
+        setState(() => sending = false);
+        reset();
+      }
     }
   }
 
@@ -131,42 +162,57 @@ class _SlideToSendState extends State<SlideToSend> {
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return Semantics(
       label: widget.label,
-      button: true,
-      onTap: widget.busy || sending ? null : send,
       child: LayoutBuilder(
         builder: (context, box) {
-          final travel = (box.maxWidth - 64).clamp(1.0, double.infinity);
+          final travel = (box.maxWidth - 64).clamp(1.0, double.infinity).toDouble();
           return Container(
             height: 60,
             decoration: BoxDecoration(
-              color: const Color(0xffe8f0ff),
+              color: const Color(0xffedf0f2),
               borderRadius: BorderRadius.circular(30),
             ),
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Opacity(
-                  opacity: (1 - progress).clamp(0.0, 1.0),
+                AnimatedOpacity(
+                  duration: const Duration(milliseconds: 180),
+                  opacity: (1 - progress * 1.4).clamp(0.0, 1.0),
                   child: Text(
                     widget.label,
                     style: const TextStyle(
-                      color: Color(0xff0759ea),
+                      color: Colors.black,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
                 PositionedDirectional(
-                  end: 18,
-                  child: Icon(
-                    rtl
-                        ? Icons.keyboard_double_arrow_left
-                        : Icons.keyboard_double_arrow_right,
-                    color: const Color(0x550759ea),
+                  end: 14,
+                  child: AnimatedBuilder(
+                    animation: arrows,
+                    builder: (context, _) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < 3; i++)
+                          Transform.translate(
+                            offset: Offset((rtl ? -1 : 1) * arrows.value * 5, 0),
+                            child: Icon(
+                              rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                              size: 22,
+                              color: Colors.black.withValues(alpha: (.16 + .35 * ((arrows.value + i / 3) % 1)).clamp(0.0, 1.0)),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-                PositionedDirectional(
+                AnimatedPositionedDirectional(
+                  duration: dragging ? Duration.zero : const Duration(milliseconds: 440),
+                  curve: dragging ? Curves.linear : Curves.elasticOut,
                   start: 4 + progress * travel,
                   child: GestureDetector(
+                    onHorizontalDragStart: widget.busy || sending
+                        ? null
+                        : (_) => setState(() => dragging = true),
                     onHorizontalDragUpdate: widget.busy || sending
                         ? null
                         : (d) => setState(
@@ -175,21 +221,21 @@ class _SlideToSendState extends State<SlideToSend> {
                                         d.delta.dx * (rtl ? -1 : 1) / travel)
                                     .clamp(0.0, 1.0),
                           ),
-                    onHorizontalDragCancel: () => setState(() => progress = 0),
+                    onHorizontalDragCancel: reset,
                     onHorizontalDragEnd: widget.busy || sending
                         ? null
                         : (_) {
-                            if (progress >= .92) {
+                            if (progress >= .80) {
                               send();
                             } else {
-                              setState(() => progress = 0);
+                              reset();
                             }
                           },
                     child: Container(
                       width: 52,
                       height: 52,
                       decoration: const BoxDecoration(
-                        color: Color(0xff0759ea),
+                        color: Colors.black,
                         shape: BoxShape.circle,
                       ),
                       child: Icon(

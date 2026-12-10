@@ -38,7 +38,7 @@ class NativeGlassNavBarItem {
 
 /// Represents an action button in the [NativeGlassNavBar].
 ///
-/// It appears to the right of the tab as a circular floating button.
+/// It appears at the leading edge as a circular native action button.
 class TabBarActionButton {
   /// The SF Symbol name to use for the action button icon.
   final String symbol;

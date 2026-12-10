@@ -81,6 +81,89 @@ class GlassSwitchListTile extends StatelessWidget {
   );
 }
 
+class GlassHeaderButton extends StatefulWidget {
+  const GlassHeaderButton({
+    super.key,
+    required this.symbol,
+    required this.onPressed,
+    required this.width,
+    this.title,
+    this.semanticLabel,
+    this.height = 40,
+  });
+  final String symbol;
+  final String? title;
+  final String? semanticLabel;
+  final VoidCallback? onPressed;
+  final double width, height;
+
+  @override
+  State<GlassHeaderButton> createState() => _GlassHeaderButtonState();
+}
+
+class _GlassHeaderButtonState extends State<GlassHeaderButton> {
+  MethodChannel? channel;
+
+  Map<String, Object?> get config => {
+    'symbol': widget.symbol,
+    'title': widget.title ?? '',
+    'accessibilityLabel': widget.semanticLabel ?? widget.title ?? widget.symbol,
+    'enabled': widget.onPressed != null,
+    'dark': Theme.of(context).brightness == Brightness.dark,
+    'rtl': Directionality.of(context) == TextDirection.rtl,
+  };
+
+  @override
+  void didUpdateWidget(GlassHeaderButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    channel?.invokeMethod('update', config);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    channel?.invokeMethod('update', config);
+  }
+
+  @override
+  void dispose() {
+    channel?.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: widget.semanticLabel ?? widget.title ?? widget.symbol,
+    button: true,
+    child: SizedBox(
+      width: widget.width,
+      height: widget.height,
+      child: defaultTargetPlatform == TargetPlatform.iOS
+          ? UiKitView(
+              viewType: 'NativeGlassAction',
+              creationParams: config,
+              creationParamsCodec: const StandardMessageCodec(),
+              onPlatformViewCreated: (id) {
+                channel = MethodChannel('NativeGlassControl_$id');
+                channel!.setMethodCallHandler((call) async {
+                  if (call.method == 'pressed') widget.onPressed?.call();
+                });
+              },
+            )
+          : TextButton(
+              onPressed: widget.onPressed,
+              style: TextButton.styleFrom(
+                backgroundColor: const Color(0x2effffff),
+                foregroundColor: Colors.white,
+              ),
+              child: widget.title == null
+                  ? Icon(widget.symbol == 'plus' ? Icons.add_rounded : Icons.notifications_none_rounded)
+                  : Text(widget.title!, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+    ),
+  );
+}
+
 Color trackSurface(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
     ? Theme.of(context).colorScheme.surface

@@ -214,7 +214,8 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 		guard let vcs = self.viewControllers else { return }
 
 		for i in 0..<config.standardItemCount {
-			guard i < vcs.count, let item = vcs[i].tabBarItem else { continue }
+			let viewIndex = i + (config.hasActionButton ? 1 : 0)
+			guard viewIndex < vcs.count, let item = vcs[viewIndex].tabBarItem else { continue }
 			let newLabel = label(at: i, in: config)
 			let newSymbol = symbol(at: i, in: config)
 			let newSelectedSymbol = config.tabs[i].selectedSymbol
@@ -300,6 +301,13 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 
 		var controllers: [UIViewController] = []
 		let count = config.standardItemCount
+		if config.hasActionButton {
+			let actionVC = UIViewController()
+			actionVC.view.backgroundColor = .clear
+			let item = UITabBarItem(title: nil, image: resolveSymbol(config.actionButtonSymbol), tag: 99)
+			actionVC.tabBarItem = item
+			controllers.append(actionVC)
+		}
 
 		// Standard Tabs
 		for i in 0..<count {
@@ -317,18 +325,6 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 			controllers.append(dummyVC)
 		}
 
-		// Action Button
-		if !config.actionButtonSymbol.isEmpty {
-			let actionVC = UIViewController()
-			actionVC.view.backgroundColor = .clear
-
-			let item = UITabBarItem(title: nil, image: nil, tag: 99)
-			item.image = resolveSymbol(config.actionButtonSymbol)
-
-			actionVC.tabBarItem = item
-			controllers.append(actionVC)
-		}
-
 		self.setViewControllers(controllers, animated: false)
 		updateSelectionAndColors()
 	}
@@ -336,6 +332,19 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 	@available(iOS 27.0, *)
 	private func performModernFullRebuild() {
 		var newTabs: [UITab] = []
+		if config.hasActionButton {
+			let actionTab = UITab(
+				title: "",
+				image: resolveSymbol(config.actionButtonSymbol),
+				identifier: Self.actionTabIdentifier
+			) { _ in
+				let viewController = UIViewController()
+				viewController.view.backgroundColor = .clear
+				return viewController
+			}
+			actionTab.preferredPlacement = .pinned
+			newTabs.append(actionTab)
+		}
 
 		for i in 0..<config.standardItemCount {
 			let tab = UITab(
@@ -351,20 +360,6 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 			tab.badgeValue = config.tabs[i].badgeValue
 			tab.userInfo = i
 			newTabs.append(tab)
-		}
-
-		if config.hasActionButton {
-			let actionTab = UITab(
-				title: "",
-				image: resolveSymbol(config.actionButtonSymbol),
-				identifier: Self.actionTabIdentifier
-			) { _ in
-				let viewController = UIViewController()
-				viewController.view.backgroundColor = .clear
-				return viewController
-			}
-			actionTab.preferredPlacement = .pinned
-			newTabs.append(actionTab)
 		}
 
 		setTabs(newTabs, animated: false)
@@ -398,13 +393,14 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 			return
 		}
 
-		if self.selectedIndex != config.selectedIndex {
+		let viewIndex = config.selectedIndex + (config.hasActionButton ? 1 : 0)
+		if self.selectedIndex != viewIndex {
 			if let vcs = self.viewControllers,
-				config.selectedIndex >= 0,
-				config.selectedIndex < vcs.count,
-				vcs[config.selectedIndex].tabBarItem.tag != 99
+				viewIndex >= 0,
+				viewIndex < vcs.count,
+				vcs[viewIndex].tabBarItem.tag != 99
 			{
-				self.selectedIndex = config.selectedIndex
+				self.selectedIndex = viewIndex
 			}
 		}
 	}

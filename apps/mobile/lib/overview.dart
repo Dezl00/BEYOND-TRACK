@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import 'package:native_glass_navbar/native_glass_navbar.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'api.dart';
 import 'track_widgets.dart';
 import 'request_form.dart';
@@ -308,17 +307,11 @@ class _OverviewState extends State<Overview> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
-                              if (canCreate && widget.queue != null) ...[
-                                Padding(
-                                  padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-                                  child: SizedBox(height: 49, child: Center(child: _NativeGlassAction(
-                                    onPressed: createRequest,
-                                  ))),
-                                ),
-                                const SizedBox(width: 5),
-                              ],
                               Expanded(
                                 child: NativeGlassNavBar(
+                                  actionButton: canCreate && widget.queue != null
+                                      ? TabBarActionButton(symbol: 'plus', onTap: createRequest)
+                                      : null,
                                   tabs: [
                                     for (final key in tabs)
                                       NativeGlassNavBarItem(
@@ -338,6 +331,10 @@ class _OverviewState extends State<Overview> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.center,
                                     children: [
+                                      if (canCreate && widget.queue != null) ...[
+                                        GlassHeaderButton(symbol: 'plus', onPressed: createRequest, width: 49, height: 49),
+                                        const SizedBox(width: 5),
+                                      ],
                                       Expanded(
                                         child: ClipRRect(
                                           borderRadius: BorderRadius.circular(
@@ -724,45 +721,4 @@ class _OverviewState extends State<Overview> {
       ),
     );
   }
-}
-
-class _NativeGlassAction extends StatefulWidget {
-  const _NativeGlassAction({required this.onPressed});
-  final VoidCallback onPressed;
-
-  @override
-  State<_NativeGlassAction> createState() => _NativeGlassActionState();
-}
-
-class _NativeGlassActionState extends State<_NativeGlassAction> {
-  MethodChannel? channel;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    channel?.invokeMethod('update', {'dark': Theme.of(context).brightness == Brightness.dark});
-  }
-
-  @override
-  void dispose() {
-    channel?.setMethodCallHandler(null);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 49,
-    height: 49,
-    child: UiKitView(
-      viewType: 'NativeGlassAction',
-      creationParams: {'dark': Theme.of(context).brightness == Brightness.dark},
-      creationParamsCodec: const StandardMessageCodec(),
-      onPlatformViewCreated: (id) {
-        channel = MethodChannel('NativeGlassControl_$id');
-        channel!.setMethodCallHandler((call) async {
-          if (call.method == 'pressed') widget.onPressed();
-        });
-      },
-    ),
-  );
 }
