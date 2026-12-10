@@ -40,8 +40,18 @@ class _ResourceEditorState extends State<ResourceEditor> {
   final form = GlobalKey<FormState>();
   final values = <String, dynamic>{};
   bool busy = false;
+  late bool editing = widget.row == null;
   String get section => widget.section;
   String t(String a, String b) => widget.api.locale == 'ar' ? a : b;
+  String permissionLabel(String key) {
+    final parts = key.split('.');
+    if (parts.length != 2) return key;
+    final module = (widget.api.locale == 'ar' ? sectionArabic : sectionEnglish)[parts.first] ?? parts.first;
+    const ar = {'view': 'عرض', 'create': 'إنشاء', 'edit': 'تعديل', 'delete': 'حذف', 'approve': 'اعتماد', 'export': 'تصدير وطباعة', 'manage': 'إدارة', 'all': 'كل المشاريع', 'view_all': 'عرض الكل'};
+    const en = {'view': 'View', 'create': 'Create', 'edit': 'Edit', 'delete': 'Delete', 'approve': 'Approve', 'export': 'Export and print', 'manage': 'Manage', 'all': 'All projects', 'view_all': 'View all'};
+    final action = (widget.api.locale == 'ar' ? ar : en)[parts.last] ?? parts.last;
+    return '$module · $action';
+  }
   @override
   void initState() {
     super.initState();
@@ -209,11 +219,7 @@ class _ResourceEditorState extends State<ResourceEditor> {
         widget.onSaved!(Map<String, dynamic>.of(values));
         return;
       }
-      if (mounted)
-        Navigator.pop(
-          context,
-          widget.modal ? Map<String, dynamic>.of(values) : true,
-        );
+      if (mounted) Navigator.pop(context, Map<String, dynamic>.of(values));
     } catch (e) {
       if (mounted) {
         setState(() => busy = false);
@@ -245,7 +251,7 @@ class _ResourceEditorState extends State<ResourceEditor> {
         children: [
           if (widget.modal)
             ListTile(title: Text(title), trailing: const CloseButton()),
-          Expanded(child: editor()),
+          Expanded(child: AbsorbPointer(absorbing: !editing, child: editor())),
         ],
       ),
       bottomNavigationBar: SafeArea(
@@ -253,8 +259,8 @@ class _ResourceEditorState extends State<ResourceEditor> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: FilledButton(
-            onPressed: busy ? null : save,
-            child: Text(t('حفظ', 'Save')),
+            onPressed: busy ? null : editing ? save : () => setState(() => editing = true),
+            child: Text(editing ? t('حفظ', 'Save') : t('تعديل', 'Edit')),
           ),
         ),
       ),
@@ -388,7 +394,7 @@ class _ResourceEditorState extends State<ResourceEditor> {
         if (section == 'roles')
           for (final permission in widget.profile['permissionCatalog'] ?? [])
             CheckboxListTile(
-              title: Text(permission),
+              title: Text(permissionLabel(permission), textDirection: widget.api.locale == 'ar' ? TextDirection.rtl : TextDirection.ltr),
               value: (values['permissions'] as List).contains(permission),
               onChanged: (v) => setState(() {
                 final list = values['permissions'] as List;

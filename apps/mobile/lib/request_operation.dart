@@ -363,45 +363,42 @@ class _RequestOperationState extends State<RequestOperation> {
                 'overage',
               ].contains(action))
                 for (final l in lines) ...[
-                  ListTile(
+                  if (action != 'technicalReview') ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(latinDigits(l['material_name'].toString())),
                     subtitle: Text(
-                      latinDigits("${l['quantity']} ${l['unit_name'] ?? ''}"),
+                      '${quantityText(l['quantity'])} ${l['unit_name'] ?? ''}',
                     ),
                   ),
                   if (action == 'technicalReview') ...[
-                    SegmentedButton<bool>(
-                      emptySelectionAllowed: true,
-                      segments: [
-                        ButtonSegment(
-                          value: true,
-                          label: Text(t('اعتماد', 'Approve')),
+                    Row(children: [
+                      Expanded(child: Text(latinDigits(l['material_name'].toString()), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+                      const SizedBox(width: 6),
+                      Text(quantityText(l['quantity']), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(width: 6),
+                      for (final choice in [true, false]) ...[
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setState(() => decisions[l['id']] = choice),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: decisions[l['id']] == choice ? (choice ? const Color(0xffd9f5df) : const Color(0xffffdcdc)) : const Color(0xffeeeeee),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(choice ? t('اعتماد', 'Approve') : t('رفض', 'Reject'), style: TextStyle(fontSize: 11, color: decisions[l['id']] == choice ? (choice ? const Color(0xff159447) : const Color(0xffd93636)) : Colors.black)),
+                          ),
                         ),
-                        ButtonSegment(
-                          value: false,
-                          label: Text(t('رفض', 'Reject')),
-                        ),
+                        if (choice) const SizedBox(width: 6),
                       ],
-                      selected: {
-                        if (decisions.containsKey(l['id'])) decisions[l['id']]!,
-                      },
-                      onSelectionChanged: (v) => setState(() {
-                        if (v.isEmpty) {
-                          decisions.remove(l['id']);
-                        } else {
-                          decisions[l['id']] = v.first;
-                        }
-                      }),
-                    ),
+                    ]),
+                    const SizedBox(height: 8),
+                    Text(latinDigits((l['notes'] ?? '').toString()), style: Theme.of(context).textTheme.bodySmall),
+                    const SizedBox(height: 8),
                     TextField(
                       onChanged: (v) => comments[l['id']] = v,
                       maxLength: 1000,
-                      decoration: InputDecoration(
-                        labelText: decisions[l['id']] == false
-                            ? t('سبب الرفض', 'Rejection reason')
-                            : t('ملاحظة', 'Note'),
-                      ),
+                      decoration: InputDecoration(labelText: decisions[l['id']] == false ? t('سبب الرفض', 'Rejection reason') : t('ملاحظة', 'Note')),
                     ),
                   ] else
                     for (final e

@@ -5,26 +5,29 @@ const headerBadge = Color(0x2effffff);
 Future<T?> showTrackSheet<T>(
   BuildContext context,
   Widget child, {
-  double height = .82,
+  double height = .58,
 }) => showModalBottomSheet<T>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
-  backgroundColor: Theme.of(context).colorScheme.surface,
+  backgroundColor: trackSurfaceColor(context),
   barrierColor: Colors.black.withValues(alpha: .32),
   shape: const RoundedRectangleBorder(
     borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
   ),
   clipBehavior: Clip.antiAlias,
-  showDragHandle: true,
+  showDragHandle: false,
   builder: (ctx) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-    child: SizedBox(
-      height: MediaQuery.sizeOf(ctx).height * height,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * height),
       child: child,
     ),
   ),
 );
+
+Color trackSurfaceColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? Colors.black : Colors.white;
 
 class SkeletonCards extends StatefulWidget {
   const SkeletonCards({super.key, this.count = 4});

@@ -308,9 +308,12 @@ class _OverviewState extends State<Overview> {
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               if (canCreate && widget.queue != null) ...[
-                                _FallbackGlassAction(
-                                  onPressed: createRequest,
-                                  arabic: widget.arabic,
+                                Padding(
+                                  padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+                                  child: SizedBox(height: 49, child: Center(child: _FallbackGlassAction(
+                                    onPressed: createRequest,
+                                    arabic: widget.arabic,
+                                  ))),
                                 ),
                                 const SizedBox(width: 10),
                               ],

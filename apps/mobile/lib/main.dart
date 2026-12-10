@@ -21,10 +21,12 @@ void main() => runApp(const TrackApp());
 const blue = Color(0xff0759ea);
 
 ColorScheme trackColors(bool dark) {
-  final day = ColorScheme.fromSeed(seedColor: blue);
+  final day = ColorScheme.fromSeed(seedColor: Colors.black).copyWith(primary: Colors.black, onPrimary: Colors.white);
   return dark
       ? day.copyWith(
           brightness: Brightness.dark,
+          primary: Colors.white,
+          onPrimary: Colors.black,
           surface: Colors.black,
           onSurface: Colors.white,
           surfaceContainerLowest: Colors.black,
@@ -525,9 +527,11 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             side: BorderSide.none,
           ),
         ),
+        checkboxTheme: CheckboxThemeData(fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? (dark ? Colors.white : Colors.black) : null), checkColor: WidgetStatePropertyAll(dark ? Colors.black : Colors.white)),
+        radioTheme: RadioThemeData(fillColor: WidgetStatePropertyAll(dark ? Colors.white : Colors.black)),
         switchTheme: SwitchThemeData(
           trackColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? trackGreen : null,
+            (s) => s.contains(WidgetState.selected) ? (dark ? Colors.white : Colors.black) : null,
           ),
           thumbColor: WidgetStateProperty.resolveWith(
             (s) => s.contains(WidgetState.selected) ? Colors.white : null,
@@ -535,22 +539,22 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         ),
         segmentedButtonTheme: SegmentedButtonThemeData(
           style: ButtonStyle(
-            shape: const WidgetStatePropertyAll(StadiumBorder()),
+            shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
             foregroundColor: WidgetStateProperty.resolveWith(
               (s) => s.contains(WidgetState.selected)
-                  ? Colors.white
+                  ? (dark ? Colors.black : Colors.white)
                   : scheme.onSurface,
             ),
             side: const WidgetStatePropertyAll(BorderSide.none),
             backgroundColor: WidgetStateProperty.resolveWith(
               (s) => s.contains(WidgetState.selected)
-                  ? blue
+                  ? (dark ? Colors.white : Colors.black)
                   : scheme.onSurface.withValues(alpha: .05),
             ),
           ),
         ),
         floatingActionButtonTheme: const FloatingActionButtonThemeData(
-          backgroundColor: blue,
+          backgroundColor: Colors.black,
           foregroundColor: Colors.white,
           elevation: 0,
           focusElevation: 0,

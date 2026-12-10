@@ -132,7 +132,7 @@ class _OptionSheetState extends State<OptionSheet> {
                     other
                         ? Icons.radio_button_checked
                         : Icons.radio_button_unchecked,
-                    color: other ? trackBlue : null,
+                    color: other ? Colors.black : null,
                   ),
                   title: Text(ar ? 'آخر' : 'Other'),
                   onTap: () => setState(() {
@@ -154,9 +154,7 @@ class _OptionSheetState extends State<OptionSheet> {
               ],
               for (final row in rows)
                 Material(
-                  color: selected.containsKey(row['id'])
-                      ? const Color(0x120759ea)
-                      : Colors.transparent,
+                  color: Colors.transparent,
                   child: ListTile(
                     leading: widget.multi
                         ? Checkbox(

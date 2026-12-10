@@ -463,8 +463,9 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
               padding: const EdgeInsetsDirectional.only(start: 12),
               child: BackButton(
                 style: IconButton.styleFrom(
-                  backgroundColor: headerBadge,
                   foregroundColor: Colors.white,
+                  iconSize: 18,
+                  padding: EdgeInsets.zero,
                 ),
                 onPressed: back ?? () => Navigator.maybePop(context),
               ),

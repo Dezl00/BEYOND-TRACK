@@ -134,14 +134,14 @@ class _RequestFormState extends State<RequestForm> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
+      showDragHandle: false,
       backgroundColor: trackSurface(context),
-      builder: (_) => ResourceLookup(
+      builder: (_) => SizedBox(height: MediaQuery.sizeOf(context).height * .58, child: ResourceLookup(
         api: widget.api,
         resource: 'materials',
         project: project.id,
         title: t('اختيار المادة', 'Choose material'),
-      ),
+      )),
     );
     if (material == null || !mounted) return;
     final id = material['id'] as String;
@@ -249,7 +249,7 @@ class _RequestFormState extends State<RequestForm> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
+      showDragHandle: false,
       backgroundColor: trackSurface(context),
       builder: (ctx) => SafeArea(
         top: false,

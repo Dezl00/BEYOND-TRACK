@@ -148,44 +148,29 @@ class _RequestsListState extends State<RequestsList> {
   }
 
   Widget dateFilterButton(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final selected = datePreset != 'all';
     return Tooltip(
       message: t('فلترة حسب التاريخ', 'Filter by date'),
       child: Material(
-        color: trackSurface(context),
-        borderRadius: BorderRadius.circular(12),
+        color: const Color(0xffeeeeee),
+        borderRadius: BorderRadius.circular(8),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           onTap: chooseDateFilter,
           child: Container(
-            width: 44,
-            height: 44,
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 9),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: scheme.outlineVariant, width: .8),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: Stack(
-              alignment: Alignment.center,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.tune_rounded,
-                  size: 19,
-                  color: selected ? trackBlue : scheme.onSurfaceVariant,
-                ),
-                if (selected)
-                  PositionedDirectional(
-                    top: 7,
-                    end: 7,
-                    child: Container(
-                      width: 6,
-                      height: 6,
-                      decoration: const BoxDecoration(
-                        color: trackBlue,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
+                const Icon(Icons.calendar_today_outlined, size: 15, color: Colors.black),
+                const SizedBox(width: 4),
+                Text(t('التاريخ', 'Date'), style: const TextStyle(fontSize: 12, color: Colors.black)),
+                if (selected) const Text(' ·', style: TextStyle(color: Colors.black)),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Colors.black),
               ],
             ),
           ),

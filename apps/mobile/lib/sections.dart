@@ -591,11 +591,9 @@ class _SectionPageState extends State<SectionPage> {
       section: keyName,
       profile: widget.profile,
       row: row,
-      modal: row != null || tabular,
+      modal: false,
     );
-    final saved = row != null || tabular
-        ? await showTrackSheet<Map>(context, editor)
-        : await Navigator.push<bool>(
+    final saved = await Navigator.push<dynamic>(
             context,
             MaterialPageRoute(builder: (_) => editor),
           );
@@ -737,7 +735,7 @@ class _SectionPageState extends State<SectionPage> {
                         (project
                             ? row['archived'] != true
                             : row['active'] == true),
-                    activeTrackColor: trackGreen,
+                    activeTrackColor: Colors.black,
                     onChanged: edit ? (v) => setRowActive(row, v) : null,
                   ),
                 ),
@@ -885,14 +883,19 @@ class _SectionPageState extends State<SectionPage> {
           padding: const EdgeInsetsDirectional.only(end: 5),
           child: TextButton(
             style: TextButton.styleFrom(
-              backgroundColor: trackBlue.withValues(alpha: .07),
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              backgroundColor: const Color(0xffeeeeee),
+              foregroundColor: Colors.black,
+              minimumSize: const Size(0, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 7),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
             onPressed: () => chooseFilter(key, label, resource, level: level),
-            child: Text(
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.tune_outlined, size: 15),
+              const SizedBox(width: 4),
+              Flexible(child: Text(
               label +
                   (selections[key]?.isNotEmpty == true
                       ? ' · ' + selections[key]!.length.toString()
@@ -900,7 +903,9 @@ class _SectionPageState extends State<SectionPage> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12),
-            ),
+              )),
+              const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
+            ]),
           ),
         ),
       );
@@ -998,6 +1003,17 @@ class _SectionPageState extends State<SectionPage> {
                   load();
                 },
               ),
+              if (keyName == 'users')
+                Row(
+                  children: [
+                    filterChip('roles', t('الدور', 'Role'), 'roles'),
+                    filterChip(
+                      'projects',
+                      t('المشاريع', 'Projects'),
+                      'projects',
+                    ),
+                  ],
+                ),
               if (directory)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -1038,17 +1054,6 @@ class _SectionPageState extends State<SectionPage> {
                     ],
                   ),
                 ),
-              if (keyName == 'users')
-                Row(
-                  children: [
-                    filterChip('roles', t('الدور', 'Role'), 'roles'),
-                    filterChip(
-                      'projects',
-                      t('المشاريع', 'Projects'),
-                      'projects',
-                    ),
-                  ],
-                ),
               if (tabular)
                 Row(
                   children: [
@@ -1064,9 +1069,10 @@ class _SectionPageState extends State<SectionPage> {
                         level: i + 1,
                       ),
                     if (canExport)
-                      IconButton(
+                      IconButton.filledTonal(
                         tooltip: t('تصدير', 'Export'),
-                        icon: const Icon(Icons.download_outlined),
+                        style: IconButton.styleFrom(backgroundColor: const Color(0xffeeeeee), foregroundColor: Colors.black, minimumSize: const Size(40, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                        icon: const Icon(Icons.ios_share_outlined, size: 19),
                         onPressed: () => saveDownload(
                           context,
                           widget.api,
