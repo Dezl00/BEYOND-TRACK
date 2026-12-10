@@ -20,6 +20,89 @@ import 'api.dart';
 void main() => runApp(const TrackApp());
 const blue = Color(0xff0759ea);
 
+class _OpeningScreen extends StatelessWidget {
+  const _OpeningScreen({required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.white,
+    body: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onRetry,
+      child: LayoutBuilder(
+      builder: (context, bounds) => Stack(
+        children: [
+          Positioned.fill(
+            child: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 36),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Welcome to',
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(
+                          color: Color(0xff353535),
+                          fontSize: 20,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 1.1,
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      SvgPicture.asset(
+                        'assets/brand/logo.svg',
+                        width: (bounds.maxWidth * .76).clamp(220.0, 330.0).toDouble(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: bounds.maxHeight * .24,
+            child: const IgnorePointer(
+              child: CustomPaint(painter: _OpeningWaves()),
+            ),
+          ),
+        ],
+      ),
+      ),
+    ),
+  );
+}
+
+class _OpeningWaves extends CustomPainter {
+  const _OpeningWaves();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    void wave(double start, double crest, Color color) {
+      final path = Path()
+        ..moveTo(0, h * start)
+        ..cubicTo(w * .28, h * (start - crest), w * .54, h * (start + crest), w, h * (start - crest * .45))
+        ..lineTo(w, h)
+        ..lineTo(0, h)
+        ..close();
+      canvas.drawPath(path, Paint()..color = color);
+    }
+
+    wave(.29, .27, const Color(0x1834abd7));
+    wave(.48, .19, const Color(0x202650a0));
+    wave(.68, .14, const Color(0x1634abd7));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 ColorScheme trackColors(bool dark) {
   final day = ColorScheme.fromSeed(seedColor: Colors.black).copyWith(primary: Colors.black, onPrimary: Colors.white);
   return dark
@@ -278,6 +361,11 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         !authenticating &&
         !locked)
       setState(() => locked = true);
+    if (state == AppLifecycleState.resumed && locked && !authenticating) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && locked && !authenticating) unawaited(unlock());
+      });
+    }
   }
 
   @override
@@ -608,23 +696,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       home: Builder(
         key: homePage,
         builder: (ctx) => locked
-            ? Scaffold(
-                body: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      logo(),
-                      const SizedBox(height: 24),
-                      FilledButton.icon(
-                        onPressed: unlock,
-                        icon: const Icon(Icons.fingerprint),
-                        label: Text(t('فتح التطبيق', 'Unlock app')),
-                      ),
-                      legalLinks(),
-                    ],
-                  ),
-                ),
-              )
+            ? _OpeningScreen(onRetry: unlock)
             : profile == null
             ? login(ctx)
             : notifiedRequest != null &&
