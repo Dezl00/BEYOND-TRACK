@@ -142,9 +142,11 @@ class _NotificationDateFilterSheet extends StatefulWidget {
     required this.arabic,
     required this.preset,
     required this.dates,
+    required this.title,
+    required this.allLabel,
   });
   final bool arabic;
-  final String preset;
+  final String preset, title, allLabel;
   final DateTimeRange? dates;
   @override
   State<_NotificationDateFilterSheet> createState() =>
@@ -209,7 +211,7 @@ class _NotificationDateFilterSheetState
   @override
   Widget build(BuildContext context) {
     final options = <(String, String)>[
-      ('all', t('كل الإشعارات', 'Any time')),
+      ('all', widget.allLabel),
       ('today', t('اليوم', 'Today')),
       ('week', t('آخر أسبوع', 'Last 7 days')),
       ('month', t('آخر شهر', 'Last 30 days')),
@@ -232,10 +234,7 @@ class _NotificationDateFilterSheetState
                 children: [
                   Expanded(
                     child: Text(
-                      t(
-                        'فلترة الإشعارات حسب التاريخ',
-                        'Filter notifications by date',
-                      ),
+                      widget.title,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
@@ -291,7 +290,11 @@ class _NotificationDateFilterSheetState
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => setState(() => preset = 'all'),
+                      onPressed: () => setState(() {
+                        preset = 'all';
+                        from = today;
+                        to = today;
+                      }),
                       child: Text(t('إعادة ضبط', 'Reset')),
                     ),
                   ),
@@ -335,6 +338,9 @@ class _SectionPageState extends State<SectionPage> {
   Map summary = const {};
   Map<String, Map> catalogFilters = {};
   final selections = <String, List<Map>>{};
+  String reportProjectsQuery = '', reportItemsQuery = '';
+  String lastProject = '';
+  int? auditAction, auditEntity;
   bool get directory => [
     'users',
     'projects',
@@ -356,6 +362,10 @@ class _SectionPageState extends State<SectionPage> {
       'to': notificationDates!.end.toIso8601String().split('T').first,
     },
     if (statusFilter != null) 'status': statusFilter.toString(),
+    if (keyName == 'audit' && auditAction != null)
+      'action': auditAction.toString(),
+    if (keyName == 'audit' && auditEntity != null)
+      'entity': auditEntity.toString(),
     for (final e in selections.entries)
       if (e.value.isNotEmpty) e.key: e.value.map((r) => r['id']).join(','),
   };
@@ -394,17 +404,27 @@ class _SectionPageState extends State<SectionPage> {
 
   Future<void> chooseNotificationDates() async {
     final selected =
-        await showModalBottomSheet<({String preset, DateTimeRange? dates})>(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          backgroundColor: Colors.transparent,
-          barrierColor: Colors.black.withValues(alpha: .32),
-          builder: (_) => _NotificationDateFilterSheet(
+        await showTrackSheet<({String preset, DateTimeRange? dates})>(
+          context,
+          _NotificationDateFilterSheet(
             arabic: widget.api.locale == 'ar',
             preset: notificationDatePreset,
             dates: notificationDates,
+            title: keyName == 'notifications'
+                ? t(
+                    'فلترة الإشعارات حسب التاريخ',
+                    'Filter notifications by date',
+                  )
+                : keyName == 'reports'
+                ? t('فترة التقرير', 'Report period')
+                : t('فترة سجل التدقيق', 'Audit date range'),
+            allLabel: keyName == 'notifications'
+                ? t('كل الإشعارات', 'Any time')
+                : keyName == 'reports'
+                ? t('كل الفترات', 'All time')
+                : t('كل التواريخ', 'Any date'),
           ),
+          height: .70,
         );
     if (selected == null || !mounted) return;
     setState(() {
@@ -420,6 +440,7 @@ class _SectionPageState extends State<SectionPage> {
   @override
   void initState() {
     super.initState();
+    lastProject = selectedProject;
     widget.api.project.addListener(changed);
     load();
     for (final resource
@@ -448,6 +469,17 @@ class _SectionPageState extends State<SectionPage> {
   }
 
   void changed() {
+    final currentProject = selectedProject;
+    if (keyName == 'reports' && currentProject != lastProject) {
+      if (currentProject.isEmpty) {
+        reportItemsQuery = query;
+        query = reportProjectsQuery;
+      } else {
+        if (lastProject.isEmpty) reportProjectsQuery = query;
+        query = reportItemsQuery;
+      }
+      lastProject = currentProject;
+    }
     catalogFilters = {};
     selections.clear();
     warmCatalog();
@@ -458,6 +490,33 @@ class _SectionPageState extends State<SectionPage> {
   void dispose() {
     widget.api.project.removeListener(changed);
     super.dispose();
+  }
+
+  void updateQuery(String value) {
+    query = value;
+    if (keyName == 'reports') {
+      if (selectedProject.isEmpty) {
+        reportProjectsQuery = value;
+      } else {
+        reportItemsQuery = value;
+      }
+    }
+  }
+
+  void searchTyped(String value) {
+    updateQuery(value);
+    generation++;
+    setState(() {
+      rows.clear();
+      next = null;
+      error = '';
+      busy = true;
+    });
+  }
+
+  void searchChanged(String value) {
+    updateQuery(value);
+    load();
   }
 
   String? displayedPath;
@@ -692,7 +751,7 @@ class _SectionPageState extends State<SectionPage> {
     if (selectedProject.isEmpty) await chooseProject(context, widget.api);
     if (!mounted || selectedProject.isEmpty) return;
     final saved = await Navigator.of(context).push<bool>(
-      SwipeBackPageRoute(builder: (_) => ImportBoq(api: widget.api)),
+      trackPageRoute(context, builder: (_) => ImportBoq(api: widget.api)),
     );
     if (saved == true && mounted) {
       await load();
@@ -780,18 +839,38 @@ class _SectionPageState extends State<SectionPage> {
   }
 
   Future<void> printReport() async {
+    if (busy) {
+      TrackToast.error(
+        context,
+        t(
+          'انتظر اكتمال تحميل التقرير',
+          'Wait for the report to finish loading',
+        ),
+      );
+      return;
+    }
     final selected = selectedProject, name = projectName;
+    final activeQuery = query;
+    final activeFilters = Map<String, String>.of(filters);
+    final activeGeneration = generation;
     final data = [...rows];
     var cursor = next;
     try {
       while (cursor != null) {
         final res = await widget.api.page(
-          Uri(
-            path: '/api/v1/pages/reports',
-            queryParameters: {'project': selected, 'cursor': cursor},
-          ).toString(),
+          sectionPath(
+            'reports',
+            selected,
+            query: activeQuery,
+            filters: activeFilters,
+            cursor: cursor,
+          ),
         );
-        if (!mounted || selectedProject != selected) return;
+        if (!mounted ||
+            selectedProject != selected ||
+            generation != activeGeneration) {
+          return;
+        }
         data.addAll((res['data']['items'] as List).cast<Map>());
         cursor = res['data']['next'];
       }
@@ -858,7 +937,7 @@ class _SectionPageState extends State<SectionPage> {
     );
     final saved = await Navigator.push<dynamic>(
       context,
-      SwipeBackPageRoute(builder: (_) => editor),
+      trackPageRoute(context, builder: (_) => editor),
     );
     if (mounted && (saved == true || saved is Map)) {
       if (keyName == 'projects' &&
@@ -1167,6 +1246,7 @@ class _SectionPageState extends State<SectionPage> {
         title: label,
         multi: true,
         selectable: false,
+        maxSelection: key == 'items' && keyName == 'reports' ? 30 : null,
         initial: selections[key] ?? [],
         filters: {
           if (level != null) 'level': level.toString(),
@@ -1181,12 +1261,250 @@ class _SectionPageState extends State<SectionPage> {
     );
     if (result == null || !mounted) return;
     setState(() {
+      if (level != null) {
+        final before = (selections[key] ?? const [])
+            .map((row) => row['id'].toString())
+            .toSet();
+        final after = result.map((row) => row['id'].toString()).toSet();
+        if (before.length != after.length || !before.containsAll(after)) {
+          for (final child in catalogLevels.skip(level)) {
+            selections.remove(child);
+          }
+        }
+      }
       selections[key] = result;
-      if (level != null)
-        for (final child in catalogLevels.skip(level)) selections.remove(child);
     });
     load();
   }
+
+  Widget filterButton(String label, bool active, VoidCallback onPressed) {
+    final scheme = Theme.of(context).colorScheme;
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: const Icon(Icons.tune_rounded, size: 16),
+      label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        foregroundColor: scheme.onSurface,
+        backgroundColor: active
+            ? scheme.primary.withValues(alpha: .11)
+            : scheme.surfaceContainerLow,
+        side: BorderSide(
+          color: active
+              ? scheme.primary.withValues(alpha: .38)
+              : scheme.outlineVariant,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+      ),
+    );
+  }
+
+  String get dateFilterLabel {
+    if (notificationDates != null) {
+      return '${displayDate(context, notificationDates!.start.toIso8601String().split('T').first)} – '
+          '${displayDate(context, notificationDates!.end.toIso8601String().split('T').first)}';
+    }
+    return switch (notificationDatePreset) {
+      'today' => t('اليوم', 'Today'),
+      'week' => t('آخر 7 أيام', 'Last 7 days'),
+      'month' => t('آخر 30 يومًا', 'Last 30 days'),
+      _ => t('التاريخ', 'Date'),
+    };
+  }
+
+  Future<void> chooseAuditUser() async {
+    final result = await showTrackSheet<List<Map>>(
+      context,
+      OptionSheet(
+        api: widget.api,
+        resource: 'users',
+        title: t('المستخدم', 'User'),
+        multi: false,
+        selectable: false,
+        initial: selections['user'] ?? const [],
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      if (result.isEmpty) {
+        selections.remove('user');
+      } else {
+        selections['user'] = [result.first];
+      }
+    });
+    load();
+  }
+
+  Future<void> chooseAuditValue({required bool action}) async {
+    final ar = widget.api.locale == 'ar';
+    const entitiesArabic = [
+      'الموظفون',
+      'المشاريع',
+      'جدول الكميات',
+      'المواد',
+      'طلبات الشراء',
+      'أخرى',
+      'الموردون',
+      'الأدوار',
+      'إدارة الطلبات',
+      'الجلسات',
+      'النظام',
+      'الوحدات',
+    ];
+    const entitiesEnglish = [
+      'Users',
+      'Projects',
+      'BOQ',
+      'Materials',
+      'Purchase requests',
+      'Other',
+      'Suppliers',
+      'Roles',
+      'Request administration',
+      'Sessions',
+      'System',
+      'Units',
+    ];
+    final options = action
+        ? (ar ? auditArabic : auditEnglish)
+        : (ar ? entitiesArabic : entitiesEnglish);
+    final selected = action ? auditAction : auditEntity;
+    final value = await showTrackSheet<int>(
+      context,
+      Material(
+        color: trackSurface(context),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  action
+                      ? t('الإجراء', 'Action')
+                      : t('نوع السجل', 'Record type'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  ListTile(
+                    selected: selected == null,
+                    title: Text(t('الكل', 'All')),
+                    onTap: () => Navigator.pop(context, -1),
+                  ),
+                  for (var i = 0; i < options.length; i++)
+                    ListTile(
+                      selected: selected == i,
+                      title: Text(options[i]),
+                      onTap: () => Navigator.pop(context, i),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (value == null || !mounted) return;
+    setState(() {
+      final selectedValue = value < 0 ? null : value;
+      if (action) {
+        auditAction = selectedValue;
+      } else {
+        auditEntity = selectedValue;
+      }
+    });
+    load();
+  }
+
+  Widget reportFilterControls() => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    children: [
+      filterButton(
+        dateFilterLabel,
+        notificationDatePreset != 'all',
+        chooseNotificationDates,
+      ),
+      filterButton(
+        t(
+          'البنود ${selections['items']?.length ?? 0}',
+          'Items ${selections['items']?.length ?? 0}',
+        ),
+        selections['items']?.isNotEmpty == true,
+        () => chooseFilter('items', t('بنود التقرير', 'Report items'), 'boq'),
+      ),
+    ],
+  );
+
+  Widget auditFilterControls() => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    children: [
+      filterButton(
+        selections['user']?.isNotEmpty == true
+            ? selections['user']!.first['name'].toString()
+            : t('المستخدم', 'User'),
+        selections['user']?.isNotEmpty == true,
+        chooseAuditUser,
+      ),
+      filterButton(
+        auditAction == null
+            ? t('الإجراء', 'Action')
+            : (widget.api.locale == 'ar'
+                  ? auditArabic
+                  : auditEnglish)[auditAction!],
+        auditAction != null,
+        () => chooseAuditValue(action: true),
+      ),
+      filterButton(
+        auditEntity == null
+            ? t('نوع السجل', 'Record type')
+            : (widget.api.locale == 'ar'
+                  ? const [
+                      'الموظفون',
+                      'المشاريع',
+                      'جدول الكميات',
+                      'المواد',
+                      'طلبات الشراء',
+                      'أخرى',
+                      'الموردون',
+                      'الأدوار',
+                      'إدارة الطلبات',
+                      'الجلسات',
+                      'النظام',
+                      'الوحدات',
+                    ]
+                  : const [
+                      'Users',
+                      'Projects',
+                      'BOQ',
+                      'Materials',
+                      'Purchase requests',
+                      'Other',
+                      'Suppliers',
+                      'Roles',
+                      'Request administration',
+                      'Sessions',
+                      'System',
+                      'Units',
+                    ])[auditEntity!],
+        auditEntity != null,
+        () => chooseAuditValue(action: false),
+      ),
+      filterButton(
+        dateFilterLabel,
+        notificationDatePreset != 'all',
+        chooseNotificationDates,
+      ),
+    ],
+  );
 
   Widget filterChip(String key, String label, String resource, {int? level}) =>
       Expanded(
@@ -1194,9 +1512,11 @@ class _SectionPageState extends State<SectionPage> {
           padding: const EdgeInsetsDirectional.only(end: 5),
           child: TextButton(
             style: TextButton.styleFrom(
-              backgroundColor: const Color(0xffeeeeee),
-              foregroundColor: Colors.black,
-              minimumSize: const Size(0, 40),
+              backgroundColor: selections[key]?.isNotEmpty == true
+                  ? Theme.of(context).colorScheme.primary.withValues(alpha: .12)
+                  : Theme.of(context).colorScheme.surfaceContainerLow,
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              minimumSize: const Size(0, 44),
               padding: const EdgeInsets.symmetric(horizontal: 7),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
@@ -1325,25 +1645,28 @@ class _SectionPageState extends State<SectionPage> {
                   children: [
                     Expanded(
                       child: LiveSearch(
+                        key: ValueKey('search:$keyName'),
                         initialQuery: query,
                         label: t('بحث', 'Search'),
-                        changed: (value) {
-                          query = value;
-                          load();
-                        },
+                        typed: searchTyped,
+                        changed: searchChanged,
                       ),
                     ),
                     const SizedBox(width: 8),
                     SizedBox(
                       width: 104,
                       child: Material(
-                        color: const Color(0xffeeeeee),
+                        color: notificationDatePreset == 'all'
+                            ? Theme.of(context).colorScheme.surfaceContainerLow
+                            : Theme.of(
+                                context,
+                              ).colorScheme.primary.withValues(alpha: .12),
                         borderRadius: BorderRadius.circular(8),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(8),
                           onTap: chooseNotificationDates,
                           child: SizedBox(
-                            height: 40,
+                            height: 44,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 9,
@@ -1351,10 +1674,12 @@ class _SectionPageState extends State<SectionPage> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.calendar_today_outlined,
                                     size: 15,
-                                    color: Colors.black,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurface,
                                   ),
                                   const SizedBox(width: 4),
                                   Expanded(
@@ -1368,16 +1693,20 @@ class _SectionPageState extends State<SectionPage> {
                                       },
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
-                                        color: Colors.black87,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurface,
                                       ),
                                     ),
                                   ),
-                                  const Icon(
+                                  Icon(
                                     Icons.keyboard_arrow_down_rounded,
                                     size: 16,
-                                    color: Colors.black,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurface,
                                   ),
                                 ],
                               ),
@@ -1390,12 +1719,23 @@ class _SectionPageState extends State<SectionPage> {
                 ),
               if (keyName != 'notifications')
                 LiveSearch(
+                  key: ValueKey(
+                    'search:$keyName:${keyName == 'reports' && selectedProject.isEmpty ? 'projects' : 'items'}',
+                  ),
                   initialQuery: query,
                   label: t('بحث', 'Search'),
-                  changed: (v) {
-                    query = v;
-                    load();
-                  },
+                  typed: searchTyped,
+                  changed: searchChanged,
+                ),
+              if (report)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: reportFilterControls(),
+                ),
+              if (keyName == 'audit')
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: auditFilterControls(),
                 ),
               if (keyName == 'users')
                 Row(
@@ -1466,9 +1806,13 @@ class _SectionPageState extends State<SectionPage> {
                       IconButton.filledTonal(
                         tooltip: t('تصدير', 'Export'),
                         style: IconButton.styleFrom(
-                          backgroundColor: const Color(0xffeeeeee),
-                          foregroundColor: Colors.black,
-                          minimumSize: const Size(40, 40),
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerLow,
+                          foregroundColor: Theme.of(
+                            context,
+                          ).colorScheme.onSurface,
+                          minimumSize: const Size(44, 44),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(8),
                           ),
@@ -1606,7 +1950,8 @@ Future<void> openRequestDetail(
   String id,
 ) async {
   await Navigator.of(context).push(
-    SwipeBackPageRoute(
+    trackPageRoute(
+      context,
       builder: (_) => RequestDetail(api: api, id: id),
     ),
   );
@@ -1813,7 +2158,8 @@ class _RequestDetailState extends State<RequestDetail> {
     if (submitting) return;
     final originalProject = widget.api.project.value.id;
     final saved = await Navigator.of(context).push<bool>(
-      SwipeBackPageRoute(
+      trackPageRoute(
+        context,
         builder: (_) => RequestOperation(
           api: widget.api,
           request: request,

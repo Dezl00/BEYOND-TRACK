@@ -29,6 +29,7 @@ class _AccountSettingsState extends State<AccountSettings> {
   bool get security => widget.section == 'security';
   String t(String ar, String en) => widget.api.locale == 'ar' ? ar : en;
   bool busy = true, ready = false, otp = false;
+  bool preferencesReady = false, systemDirty = false;
   String error = '', current = '';
   String? next;
   final sessions = <Map>[], policies = <Map<String, dynamic>>[];
@@ -36,12 +37,6 @@ class _AccountSettingsState extends State<AccountSettings> {
   @override
   void initState() {
     super.initState();
-    final res = widget.api.snapshot('/api/v1/pages/notification-preferences');
-    final sec = widget.api.snapshot('/api/v1/pages/security');
-    if (res != null && sec != null) {
-      hydrate(res, sec, null, widget.api.snapshot('/api/v1/pages/system'));
-      busy = false;
-    }
     load();
   }
 
@@ -51,18 +46,30 @@ class _AccountSettingsState extends State<AccountSettings> {
       error = '';
     });
     try {
-      final res = await widget.api.page(
-        '/api/v1/pages/notification-preferences',
-      );
-      final sec = await widget.api.page('/api/v1/pages/security');
-      final pending = await widget.api.pendingSettings?.call('preferences');
+      Map? pending;
+      try {
+        pending = await widget.api.pendingSettings?.call('preferences');
+      } catch (_) {}
+      Map? res, sec, sys;
+      if (security) {
+        sec = await widget.api.page('/api/v1/pages/security');
+        try {
+          res = await widget.api.page('/api/v1/pages/notification-preferences');
+        } catch (e) {
+          error = e.toString();
+        }
+      } else {
+        res = await widget.api.page('/api/v1/pages/notification-preferences');
+        if (includeSystem) {
+          try {
+            sys = await widget.api.page('/api/v1/pages/system');
+          } catch (e) {
+            error = e.toString();
+          }
+        }
+      }
       if (!mounted) return;
-      hydrate(
-        res,
-        sec,
-        pending,
-        includeSystem ? await widget.api.page('/api/v1/pages/system') : null,
-      );
+      hydrate(res, sec, pending, sys);
     } catch (e) {
       error = e.toString();
       if (mounted && !(e is ApiFailure && e.status == 0))
@@ -72,26 +79,31 @@ class _AccountSettingsState extends State<AccountSettings> {
     }
   }
 
-  void hydrate(Map res, Map sec, Map? pending, Map? sys) {
-    policies.clear();
-    forced.clear();
-    final prefs = {for (final p in res['preferences'] ?? []) p['type']: p};
-    for (final p in res['policies']) {
-      if (p['forced'] == true) forced.add(p['type']);
-      final pref = p['forced'] == true ? p : prefs[p['type']] ?? p;
-      policies.add({
-        'type': p['type'],
-        'inApp': pref['in_app'],
-        'email': pref['email'],
-        'whatsapp': pref['whatsapp'],
-      });
+  void hydrate(Map? res, Map? sec, Map? pending, Map? sys) {
+    if (res != null) {
+      policies.clear();
+      forced.clear();
+      final prefs = {for (final p in res['preferences'] ?? []) p['type']: p};
+      for (final p in res['policies']) {
+        if (p['forced'] == true) forced.add(p['type']);
+        final pref = p['forced'] == true ? p : prefs[p['type']] ?? p;
+        policies.add({
+          'type': p['type'],
+          'inApp': pref['in_app'],
+          'email': pref['email'],
+          'whatsapp': pref['whatsapp'],
+        });
+      }
+      preferencesReady = true;
     }
-    otp = sec['otpEnabled'];
-    current = sec['current'];
-    sessions
-      ..clear()
-      ..addAll((sec['sessions']['items'] as List).cast<Map>());
-    next = sec['sessions']['next'];
+    if (sec != null) {
+      otp = sec['otpEnabled'];
+      current = sec['current'];
+      sessions
+        ..clear()
+        ..addAll((sec['sessions']['items'] as List).cast<Map>());
+      next = sec['sessions']['next'];
+    }
     if (pending != null) {
       final overrides = {
         for (final entry in pending['preferences'] ?? []) entry['type']: entry,
@@ -103,12 +115,13 @@ class _AccountSettingsState extends State<AccountSettings> {
       }
       otp = pending['otpEnabled'] ?? otp;
     }
-    ready = true;
+    ready = (security && sec != null) || (!security && res != null);
     if (sys != null && includeSystem) {
       final v = sys['settings'];
       systemSettings = {
         'otpRequired': v['otp_required'],
         'defaultTheme': v['default_theme'],
+        'digits': v['digits'],
         'readNotificationDays': v['read_notification_days'],
         'whatsappEnabled': v['whatsapp_enabled'],
       };
@@ -124,6 +137,7 @@ class _AccountSettingsState extends State<AccountSettings> {
               'forced': p['forced'],
             },
         ]);
+      systemDirty = false;
     }
   }
 
@@ -149,11 +163,31 @@ class _AccountSettingsState extends State<AccountSettings> {
   }
 
   Future<void> save() async {
+    if (!preferencesReady) {
+      TrackToast.error(
+        context,
+        t(
+          'تعذر تحميل التفضيلات. أعد المحاولة قبل الحفظ.',
+          'Preferences could not be loaded. Retry before saving.',
+        ),
+      );
+      return;
+    }
+    if (includeSystem && systemDirty) {
+      final days = systemSettings['readNotificationDays'];
+      if (days is! int || days < 1 || days > 365) {
+        TrackToast.error(
+          context,
+          t('أدخل مدة بين يوم و365 يومًا', 'Enter a value from 1 to 365 days'),
+        );
+        return;
+      }
+    }
     var systemSent = true;
-    if (includeSystem && systemSettings.isNotEmpty)
+    if (includeSystem && systemDirty && systemSettings.isNotEmpty)
       systemSent = await widget.api.sendOrQueue({
         'command': 'settings',
-        'data': {...systemSettings, 'digits': 0, 'policies': systemPolicies},
+        'data': {...systemSettings, 'policies': systemPolicies},
       });
     final sent = await widget.api.sendOrQueue({
       'command': 'preferences',
@@ -204,7 +238,7 @@ class _AccountSettingsState extends State<AccountSettings> {
             toggle(
               t('التحقق بخطوتين', 'Two-step verification'),
               otp,
-              (v) => setState(() => otp = v),
+              preferencesReady ? (v) => setState(() => otp = v) : null,
             ),
             for (final s in sessions)
               ListTile(
@@ -283,13 +317,19 @@ class _AccountSettingsState extends State<AccountSettings> {
             toggle(
               t('تفعيل واتساب', 'Enable WhatsApp'),
               systemSettings['whatsappEnabled'] == true,
-              (v) => setState(() => systemSettings['whatsappEnabled'] = v),
+              (v) => setState(() {
+                systemSettings['whatsappEnabled'] = v;
+                systemDirty = true;
+              }),
             ),
             toggle(
               t('فرض رمز التحقق', 'Require verification code'),
               systemSettings['otpRequired'] == true,
               widget.owner
-                  ? (v) => setState(() => systemSettings['otpRequired'] = v)
+                  ? (v) => setState(() {
+                      systemSettings['otpRequired'] = v;
+                      systemDirty = true;
+                    })
                   : null,
             ),
             TextFormField(
@@ -301,8 +341,10 @@ class _AccountSettingsState extends State<AccountSettings> {
                   'Notification retention in days',
                 ),
               ),
-              onChanged: (v) =>
-                  systemSettings['readNotificationDays'] = int.tryParse(v),
+              onChanged: (v) => setState(() {
+                systemSettings['readNotificationDays'] = int.tryParse(v);
+                systemDirty = true;
+              }),
             ),
             DropdownButtonFormField<int>(
               initialValue: systemSettings['defaultTheme'],
@@ -313,8 +355,10 @@ class _AccountSettingsState extends State<AccountSettings> {
                 DropdownMenuItem(value: 0, child: Text(t('فاتح', 'Light'))),
                 DropdownMenuItem(value: 1, child: Text(t('داكن', 'Dark'))),
               ],
-              onChanged: (v) =>
-                  setState(() => systemSettings['defaultTheme'] = v),
+              onChanged: (v) => setState(() {
+                systemSettings['defaultTheme'] = v;
+                systemDirty = true;
+              }),
             ),
             for (final p in systemPolicies)
               ExpansionTile(
@@ -333,13 +377,16 @@ class _AccountSettingsState extends State<AccountSettings> {
                     toggle(
                       e.value,
                       p[e.key] == true,
-                      (v) => setState(() => p[e.key] = v),
+                      (v) => setState(() {
+                        p[e.key] = v;
+                        systemDirty = true;
+                      }),
                     ),
                 ],
               ),
           ],
           FilledButton(
-            onPressed: busy ? null : () => run(save),
+            onPressed: busy || !preferencesReady ? null : () => run(save),
             child: Text(t('حفظ', 'Save')),
           ),
         ],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'track_widgets.dart';
@@ -90,6 +91,8 @@ class _ProjectPickerState extends State<_ProjectPicker> {
   final items = <Map>[];
   String? cursor, issue;
   bool busy = false;
+  int generation = 0;
+  Timer? searchTimer;
   late String selectedId, selectedName;
   @override
   void initState() {
@@ -105,41 +108,65 @@ class _ProjectPickerState extends State<_ProjectPicker> {
     }
   }
 
-  Future<void> load() async {
-    if (busy) return;
-    if (mounted)
+  Future<void> load({bool more = false, bool reset = false}) async {
+    if (busy && !reset) return;
+    final version = ++generation;
+    final query = search.text.trim();
+    if (mounted) {
       setState(() {
         busy = true;
         issue = null;
+        if (reset) {
+          items.clear();
+          cursor = null;
+        }
       });
+    }
     try {
       final response = await widget.api.page(
         Uri(
           path: '/api/options',
           queryParameters: {
             'resource': 'projects',
-            if (cursor != null) 'cursor': cursor!,
+            if (query.isNotEmpty) 'q': query,
+            if (more && cursor != null) 'cursor': cursor!,
           },
         ).toString(),
       );
-      if (mounted)
+      if (mounted && version == generation)
         setState(() {
           items.addAll((response['items'] as List).cast<Map>());
           cursor = response['next'];
         });
     } catch (e) {
-      if (mounted) {
+      if (mounted && version == generation) {
         setState(() => issue = e.toString());
         TrackToast.error(context, e.toString());
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted && version == generation) setState(() => busy = false);
     }
+  }
+
+  void searchChanged(String value) {
+    searchTimer?.cancel();
+    generation++;
+    setState(() {
+      items.clear();
+      cursor = null;
+      issue = null;
+      busy = true;
+    });
+    searchTimer = Timer(
+      const Duration(milliseconds: 180),
+      () => load(reset: true),
+    );
   }
 
   final search = TextEditingController();
   @override
   void dispose() {
+    searchTimer?.cancel();
     search.dispose();
     super.dispose();
   }
@@ -147,10 +174,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final query = search.text.trim().toLowerCase();
-    final filtered = items
-        .where((row) => row['name'].toString().toLowerCase().contains(query))
-        .toList();
+    final query = search.text.trim();
 
     Widget tile(String name, String id) {
       final selected = id == selectedId;
@@ -167,18 +191,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
             padding: const EdgeInsetsDirectional.fromSTEB(16, 3, 16, 3),
             child: Row(
               children: [
-                Radio<String>(
-                  value: id,
-                  groupValue: selectedId,
-                  activeColor: trackBlue,
-                  onChanged: (value) {
-                    if (value == null) return;
-                    setState(() {
-                      selectedId = value;
-                      selectedName = value.isEmpty ? '' : name;
-                    });
-                  },
-                ),
+                Radio<String>(value: id, activeColor: trackBlue),
                 Expanded(
                   child: Text(
                     name,
@@ -200,7 +213,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
           padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 8),
           child: TextField(
             controller: search,
-            onChanged: (_) => setState(() {}),
+            onChanged: searchChanged,
             decoration: InputDecoration(
               hintText: widget.arabic ? 'بحث' : 'Search',
               prefixIcon: const Icon(Icons.search),
@@ -225,47 +238,62 @@ class _ProjectPickerState extends State<_ProjectPicker> {
           ),
         ),
         Flexible(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              if (!widget.requireProject)
-                tile(widget.arabic ? 'كل المشاريع' : 'All projects', ''),
-              for (final row in filtered)
-                tile(row['name'].toString(), row['id'].toString()),
-              if (busy)
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: SkeletonCards(count: 2),
-                ),
-              if (issue != null)
-                ListTile(
-                  title: Text(
-                    widget.arabic
-                        ? 'تعذر تحميل المشاريع'
-                        : 'Could not load projects',
+          child: RadioGroup<String>(
+            groupValue: selectedId,
+            onChanged: (value) {
+              if (value == null) return;
+              final row = items
+                  .where((item) => item['id'].toString() == value)
+                  .firstOrNull;
+              setState(() {
+                selectedId = value;
+                selectedName = value.isEmpty
+                    ? ''
+                    : row?['name']?.toString() ?? selectedName;
+              });
+            },
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                if (!widget.requireProject)
+                  tile(widget.arabic ? 'كل المشاريع' : 'All projects', ''),
+                for (final row in items)
+                  tile(row['name'].toString(), row['id'].toString()),
+                if (busy)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SkeletonCards(count: 2),
                   ),
-                  subtitle: Text(widget.arabic ? 'إعادة المحاولة' : 'Retry'),
-                  onTap: load,
-                ),
-              if (!busy && issue == null && cursor != null)
-                Center(
-                  child: TextButton(
-                    onPressed: load,
-                    child: Text(widget.arabic ? 'المزيد' : 'Load more'),
-                  ),
-                ),
-              if (!busy && filtered.isEmpty && query.isNotEmpty)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
+                if (issue != null)
+                  ListTile(
+                    title: Text(
                       widget.arabic
-                          ? 'لا توجد مشاريع مطابقة'
-                          : 'No matching projects',
+                          ? 'تعذر تحميل المشاريع'
+                          : 'Could not load projects',
+                    ),
+                    subtitle: Text(widget.arabic ? 'إعادة المحاولة' : 'Retry'),
+                    onTap: () => load(reset: true),
+                  ),
+                if (!busy && issue == null && cursor != null)
+                  Center(
+                    child: TextButton(
+                      onPressed: () => load(more: true),
+                      child: Text(widget.arabic ? 'المزيد' : 'Load more'),
                     ),
                   ),
-                ),
-            ],
+                if (!busy && issue == null && items.isEmpty && query.isNotEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        widget.arabic
+                            ? 'لا توجد مشاريع مطابقة'
+                            : 'No matching projects',
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
         Padding(

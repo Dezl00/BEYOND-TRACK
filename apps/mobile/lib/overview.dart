@@ -229,7 +229,8 @@ class _OverviewState extends State<Overview> {
     }
     if (!allowedSections(widget.profile).contains(key)) return;
     await Navigator.of(context).push(
-      SwipeBackPageRoute<void>(
+      trackPageRoute<void>(
+        context,
         builder: (_) => SectionPage(
           key: ValueKey('$key:${widget.arabic}'),
           api: widget.api,
@@ -311,102 +312,143 @@ class _OverviewState extends State<Overview> {
           child: ios
               ? SafeArea(
                   top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(13, 4, 13, 8),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 500),
-                        child: SizedBox(
-                          height: 58,
-                          width: double.infinity,
-                          child: Directionality(
-                            textDirection: widget.arabic
-                                ? TextDirection.rtl
-                                : TextDirection.ltr,
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                if (canCreate && widget.queue != null) ...[
-                                  GlassHeaderButton(
-                                    symbol: 'plus',
-                                    semanticLabel: widget.arabic
-                                        ? 'طلب جديد'
-                                        : 'New request',
-                                    onPressed: createRequest,
-                                    width: 49,
-                                    height: 49,
-                                  ),
-                                  const SizedBox(width: 5),
-                                ],
-                                Expanded(
-                                  child: SizedBox(
-                                    height: 58,
-                                    child: NativeGlassNavBar(
-                                      tabs: [
-                                        for (final key in tabs)
-                                          NativeGlassNavBarItem(
-                                            label: labels[key]!,
-                                            symbol: symbols[key]!,
-                                            selectedSymbol:
-                                                '${symbols[key]!}.fill',
+                  child: SizedBox(
+                    height: 70,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(13, 4, 13, 8),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 500),
+                          child: SizedBox(
+                            height: 58,
+                            width: double.infinity,
+                            child: Directionality(
+                              textDirection: widget.arabic
+                                  ? TextDirection.rtl
+                                  : TextDirection.ltr,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  if (canCreate && widget.queue != null) ...[
+                                    GlassHeaderButton(
+                                      symbol: 'plus',
+                                      semanticLabel: widget.arabic
+                                          ? 'طلب جديد'
+                                          : 'New request',
+                                      onPressed: createRequest,
+                                      width: 49,
+                                      height: 49,
+                                    ),
+                                    const SizedBox(width: 5),
+                                  ],
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: 58,
+                                      child: NativeGlassNavBar(
+                                        tabs: [
+                                          for (final key in tabs)
+                                            NativeGlassNavBarItem(
+                                              label: labels[key]!,
+                                              symbol: symbols[key]!,
+                                              selectedSymbol:
+                                                  '${symbols[key]!}.fill',
+                                            ),
+                                        ],
+                                        currentIndex: selected,
+                                        onTap: selectIndex,
+                                        tintColor:
+                                            Theme.of(context).brightness ==
+                                                Brightness.dark
+                                            ? blue
+                                            : blue,
+                                        fallback: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            40,
                                           ),
-                                      ],
-                                      currentIndex: selected,
-                                      onTap: selectIndex,
-                                      tintColor:
-                                          Theme.of(context).brightness ==
-                                              Brightness.dark
-                                          ? blue
-                                          : blue,
-                                      fallback: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.center,
-                                        children: [
-                                          Expanded(
-                                            child: ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(40),
-                                              child: BackdropFilter(
-                                                filter: ImageFilter.blur(
-                                                  sigmaX: 14,
-                                                  sigmaY: 14,
-                                                ),
-                                                child: NavigationBar(
-                                                  backgroundColor:
-                                                      Theme.of(context)
-                                                          .colorScheme
-                                                          .surface
-                                                          .withValues(
-                                                            alpha: .35,
+                                          child: BackdropFilter(
+                                            filter: ImageFilter.blur(
+                                              sigmaX: 14,
+                                              sigmaY: 14,
+                                            ),
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .surface
+                                                    .withValues(alpha: .35),
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  for (final key in tabs)
+                                                    Expanded(
+                                                      child: Semantics(
+                                                        selected: key == tab,
+                                                        button: true,
+                                                        child: InkWell(
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                24,
+                                                              ),
+                                                          onTap: () =>
+                                                              select(key),
+                                                          child: SizedBox(
+                                                            height: 58,
+                                                            child: Column(
+                                                              mainAxisAlignment:
+                                                                  MainAxisAlignment
+                                                                      .center,
+                                                              children: [
+                                                                Icon(
+                                                                  key == tab
+                                                                      ? icons[key]!
+                                                                            .$2
+                                                                      : icons[key]!
+                                                                            .$1,
+                                                                  size: 19,
+                                                                  color:
+                                                                      key == tab
+                                                                      ? blue
+                                                                      : Theme.of(
+                                                                          context,
+                                                                        ).colorScheme.onSurfaceVariant,
+                                                                ),
+                                                                const SizedBox(
+                                                                  height: 2,
+                                                                ),
+                                                                Text(
+                                                                  labels[key]!,
+                                                                  maxLines: 1,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
+                                                                  style: TextStyle(
+                                                                    fontSize:
+                                                                        10,
+                                                                    color:
+                                                                        key ==
+                                                                            tab
+                                                                        ? blue
+                                                                        : Theme.of(
+                                                                            context,
+                                                                          ).colorScheme.onSurfaceVariant,
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            ),
                                                           ),
-                                                  surfaceTintColor:
-                                                      Colors.transparent,
-                                                  elevation: 0,
-                                                  selectedIndex: selected,
-                                                  onDestinationSelected:
-                                                      selectIndex,
-                                                  destinations: [
-                                                    for (final key in tabs)
-                                                      NavigationDestination(
-                                                        icon: Icon(
-                                                          icons[key]!.$1,
                                                         ),
-                                                        selectedIcon: Icon(
-                                                          icons[key]!.$2,
-                                                        ),
-                                                        label: labels[key]!,
                                                       ),
-                                                  ],
-                                                ),
+                                                    ),
+                                                ],
                                               ),
                                             ),
                                           ),
-                                        ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),

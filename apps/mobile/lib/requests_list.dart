@@ -151,6 +151,7 @@ class _RequestsListState extends State<RequestsList> {
 
   Widget dateFilterButton(BuildContext context) {
     final selected = datePreset != 'all';
+    final scheme = Theme.of(context).colorScheme;
     final label = switch (datePreset) {
       'today' => t('اليوم', 'Today'),
       'week' => t('7 أيام', '7 days'),
@@ -161,35 +162,34 @@ class _RequestsListState extends State<RequestsList> {
     return Tooltip(
       message: t('فلترة حسب التاريخ', 'Filter by date'),
       child: Material(
-        color: const Color(0xffeeeeee),
+        color: selected
+            ? scheme.primary.withValues(alpha: .12)
+            : scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: chooseDateFilter,
           child: Container(
-            height: 40,
+            height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 9),
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
+                Icon(
                   Icons.calendar_today_outlined,
                   size: 15,
-                  color: Colors.black,
+                  color: scheme.onSurface,
                 ),
                 const SizedBox(width: 4),
                 Text(
                   label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: selected ? Colors.black : Colors.black87,
-                  ),
+                  style: TextStyle(fontSize: 12, color: scheme.onSurface),
                 ),
-                const Icon(
+                Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 16,
-                  color: Colors.black,
+                  color: scheme.onSurface,
                 ),
               ],
             ),
@@ -527,11 +527,11 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                             borderRadius: BorderRadius.circular(13),
                           ),
                         ),
-                        onPressed: () => Navigator.pop(context, (
-                          preset: 'all',
-                          from: null,
-                          to: null,
-                        )),
+                        onPressed: () => setState(() {
+                          preset = 'all';
+                          from = _riyadhToday();
+                          to = _riyadhToday();
+                        }),
                         child: Text(t('إعادة ضبط', 'Reset')),
                       ),
                     ),

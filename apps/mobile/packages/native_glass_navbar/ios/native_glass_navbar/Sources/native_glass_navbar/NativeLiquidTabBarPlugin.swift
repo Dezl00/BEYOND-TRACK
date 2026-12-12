@@ -17,6 +17,7 @@ public class NativeLiquidTabBarPlugin: NSObject, FlutterPlugin {
     let factory = NativeTabBarFactory(messenger: registrar.messenger())
     registrar.register(factory, withId: "NativeTabBar")
     registrar.register(NativeGlassControlFactory(messenger: registrar.messenger(), kind: .toggle), withId: "NativeGlassSwitch")
+    registrar.register(NativeGlassControlFactory(messenger: registrar.messenger(), kind: .surface), withId: "NativeGlassSurface")
     registrar.register(NativeGlassControlFactory(messenger: registrar.messenger(), kind: .action), withId: "NativeGlassAction")
   }
 
@@ -46,7 +47,23 @@ public class NativeLiquidTabBarPlugin: NSObject, FlutterPlugin {
   }
 }
 
-private enum GlassControlKind: Equatable { case toggle, action }
+private enum GlassControlKind: Equatable { case toggle, action, surface }
+
+private func glassSurface() -> UIVisualEffectView {
+  let effect: UIVisualEffect
+  if #available(iOS 26.0, *) {
+    let glass = UIGlassEffect(style: .regular)
+    glass.isInteractive = true
+    glass.tintColor = UIColor.systemGreen.withAlphaComponent(0.14)
+    effect = glass
+  } else {
+    effect = UIBlurEffect(style: .systemThinMaterial)
+  }
+  let surface = UIVisualEffectView(effect: effect)
+  surface.isUserInteractionEnabled = false
+  surface.accessibilityElementsHidden = true
+  return surface
+}
 
 private final class NativeGlassControlFactory: NSObject, FlutterPlatformViewFactory {
   let messenger: FlutterBinaryMessenger
@@ -79,15 +96,30 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
     container.overrideUserInterfaceStyle = ((args as? [String: Any])?["dark"] as? Bool ?? false) ? .dark : .light
     channel = FlutterMethodChannel(name: "NativeGlassControl_\(id)", binaryMessenger: messenger)
     super.init()
-    if kind == .toggle {
+    if kind == .surface {
+      let surface = glassSurface()
+      surface.frame = container.bounds
+      surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      container.addSubview(surface)
+    } else if kind == .toggle {
       let control = UISwitch()
-      control.onTintColor = UIColor(red: 0, green: 0.79, blue: 0.31, alpha: 1)
+      control.onTintColor = .systemGreen
+      control.semanticContentAttribute = (args as? [String: Any])?["rtl"] as? Bool == true ? .forceRightToLeft : .forceLeftToRight
       control.isOn = (args as? [String: Any])?["value"] as? Bool ?? false
       control.isEnabled = (args as? [String: Any])?["enabled"] as? Bool ?? true
       control.translatesAutoresizingMaskIntoConstraints = false
       control.addTarget(self, action: #selector(toggleChanged), for: .valueChanged)
+      let surface = glassSurface()
+      surface.translatesAutoresizingMaskIntoConstraints = false
+      surface.layer.cornerRadius = 16
+      surface.clipsToBounds = true
+      container.addSubview(surface)
       container.addSubview(control)
       NSLayoutConstraint.activate([
+        surface.centerXAnchor.constraint(equalTo: control.centerXAnchor),
+        surface.centerYAnchor.constraint(equalTo: control.centerYAnchor),
+        surface.widthAnchor.constraint(equalTo: control.widthAnchor, constant: 8),
+        surface.heightAnchor.constraint(equalTo: control.heightAnchor, constant: 6),
         control.centerXAnchor.constraint(equalTo: container.centerXAnchor),
         control.centerYAnchor.constraint(equalTo: container.centerYAnchor),
       ])
@@ -124,7 +156,12 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { result(nil); return }
       if call.method == "update", let values = call.arguments as? [String: Any] {
-        if let value = values["value"] as? Bool { self.toggle?.setOn(value, animated: true) }
+        if let value = values["value"] as? Bool, let toggle = self.toggle, toggle.isOn != value {
+          toggle.setOn(value, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+        if let rtl = values["rtl"] as? Bool {
+          self.toggle?.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
+        }
         if let enabled = values["enabled"] as? Bool { self.toggle?.isEnabled = enabled }
         if let dark = values["dark"] as? Bool { self.container.overrideUserInterfaceStyle = dark ? .dark : .light }
         if let button = self.actionButton, var appearance = button.configuration {

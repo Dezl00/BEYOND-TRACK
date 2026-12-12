@@ -13,11 +13,13 @@ class OptionSheet extends StatefulWidget {
     this.filters = const {},
     this.selectable = true,
     this.allowOther = false,
+    this.maxSelection,
   });
   final TrackApi api;
   final String resource, title;
   final List<Map> initial;
   final bool multi, selectable, allowOther;
+  final int? maxSelection;
   final Map<String, String> filters;
   @override
   State<OptionSheet> createState() => _OptionSheetState();
@@ -78,16 +80,31 @@ class _OptionSheetState extends State<OptionSheet> {
     }
   }
 
-  void choose(Map row) => setState(() {
-    other = false;
+  void choose(Map row) {
     final id = row['id'].toString();
-    if (widget.multi && selected.containsKey(id)) {
-      selected.remove(id);
-    } else {
-      if (!widget.multi) selected.clear();
-      selected[id] = row;
+    if (widget.multi &&
+        !selected.containsKey(id) &&
+        widget.maxSelection != null &&
+        selected.length >= widget.maxSelection!) {
+      TrackToast.error(
+        context,
+        ar
+            ? 'الحد الأقصى ${widget.maxSelection} اختيارًا'
+            : 'Select up to ${widget.maxSelection} items',
+      );
+      return;
     }
-  });
+    setState(() {
+      other = false;
+      if (widget.multi && selected.containsKey(id)) {
+        selected.remove(id);
+      } else {
+        if (!widget.multi) selected.clear();
+        selected[id] = row;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) => SafeArea(
     top: false,
@@ -113,6 +130,16 @@ class _OptionSheetState extends State<OptionSheet> {
           child: LiveSearch(
             initialQuery: query,
             label: ar ? 'بحث' : 'Search',
+            typed: (value) {
+              query = value;
+              generation++;
+              setState(() {
+                rows.clear();
+                cursor = null;
+                busy = value.isNotEmpty;
+                error = '';
+              });
+            },
             changed: (v) {
               query = v;
               load();
@@ -120,69 +147,89 @@ class _OptionSheetState extends State<OptionSheet> {
           ),
         ),
         Flexible(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              if (busy && rows.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: SkeletonCards(count: 3),
-                ),
-              if (widget.allowOther) ...[
-                ListTile(
-                  leading: Icon(
-                    other
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
-                    color: other ? Colors.black : null,
+          child: RadioGroup<String>(
+            groupValue: selected.keys.firstOrNull,
+            onChanged: (value) {
+              if (value == null) return;
+              final row = rows
+                  .where((item) => item['id'].toString() == value)
+                  .firstOrNull;
+              if (row != null) choose(row);
+            },
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                if (busy && rows.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    child: SkeletonCards(count: 3),
                   ),
-                  title: Text(ar ? 'آخر' : 'Other'),
-                  onTap: () => setState(() {
-                    other = true;
-                    selected.clear();
-                  }),
-                ),
-                if (other)
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: TextField(
-                      autofocus: true,
-                      decoration: InputDecoration(
-                        labelText: ar ? 'اسم المورد' : 'Supplier name',
+                if (widget.allowOther) ...[
+                  ListTile(
+                    leading: Icon(
+                      other
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      color: other ? Colors.black : null,
+                    ),
+                    title: Text(ar ? 'آخر' : 'Other'),
+                    onTap: () => setState(() {
+                      other = true;
+                      selected.clear();
+                    }),
+                  ),
+                  if (other)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: TextField(
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          labelText: ar ? 'اسم المورد' : 'Supplier name',
+                        ),
+                        onChanged: (v) => setState(() => otherName = v),
                       ),
-                      onChanged: (v) => setState(() => otherName = v),
+                    ),
+                ],
+                for (final row in rows)
+                  Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      leading: widget.multi
+                          ? Checkbox(
+                              value: selected.containsKey(row['id']),
+                              onChanged: (_) => choose(row),
+                            )
+                          : Radio<String>(value: row['id'].toString()),
+                      title: Text(row['name'].toString()),
+                      onTap: () => choose(row),
                     ),
                   ),
-              ],
-              for (final row in rows)
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
-                    leading: widget.multi
-                        ? Checkbox(
-                            value: selected.containsKey(row['id']),
-                            onChanged: (_) => choose(row),
-                          )
-                        : Radio<String>(
-                            value: row['id'],
-                            groupValue: selected.keys.firstOrNull,
-                            onChanged: (_) => choose(row),
-                          ),
-                    title: Text(row['name'].toString()),
-                    onTap: () => choose(row),
+                if (error.isNotEmpty)
+                  ListTile(
+                    title: Text(
+                      ar ? 'تعذر تحميل النتائج' : 'Could not load results',
+                    ),
+                    trailing: TextButton(
+                      onPressed: load,
+                      child: Text(ar ? 'إعادة المحاولة' : 'Retry'),
+                    ),
                   ),
-                ),
-              if (error.isNotEmpty)
-                TextButton(
-                  onPressed: load,
-                  child: Text(ar ? 'إعادة المحاولة' : 'Retry'),
-                ),
-              if (!busy && cursor != null)
-                TextButton(
-                  onPressed: () => load(more: true),
-                  child: Text(ar ? 'المزيد' : 'More'),
-                ),
-            ],
+                if (!busy && error.isEmpty && rows.isEmpty && query.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Center(
+                      child: Text(
+                        ar ? 'لا توجد نتائج مطابقة' : 'No matching results',
+                      ),
+                    ),
+                  ),
+                if (!busy && cursor != null)
+                  TextButton(
+                    onPressed: () => load(more: true),
+                    child: Text(ar ? 'المزيد' : 'More'),
+                  ),
+              ],
+            ),
           ),
         ),
         Padding(

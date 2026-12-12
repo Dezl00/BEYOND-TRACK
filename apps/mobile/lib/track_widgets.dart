@@ -1,47 +1,113 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
-export 'mobile_surfaces.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'mobile_surfaces.dart';
+import 'page_motion.dart';
 import 'section_labels.dart';
+
+export 'mobile_surfaces.dart';
 
 const trackBlue = Color(0xff0759ea);
 const trackGreen = Color(0xff198451);
 
-class GlassSwitch extends StatelessWidget {
+class GlassSwitch extends StatefulWidget {
   const GlassSwitch({super.key, required this.value, required this.onChanged});
   final bool value;
   final ValueChanged<bool>? onChanged;
 
   @override
+  State<GlassSwitch> createState() => _GlassSwitchState();
+}
+
+class _GlassSwitchState extends State<GlassSwitch> {
+  MethodChannel? channel;
+  Map<String, bool> get config => {
+    'value': widget.value,
+    'enabled': widget.onChanged != null,
+    'dark': Theme.of(context).brightness == Brightness.dark,
+    'rtl': Directionality.of(context) == TextDirection.rtl,
+  };
+
+  @override
+  void didUpdateWidget(GlassSwitch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value ||
+        (oldWidget.onChanged == null) != (widget.onChanged == null)) {
+      channel?.invokeMethod<void>('update', config);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    channel?.invokeMethod<void>('update', config);
+  }
+
+  @override
+  void dispose() {
+    channel?.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            color: (dark ? Colors.white : Colors.black).withValues(alpha: .08),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: dark ? .25 : .65),
-            ),
-          ),
-          child: defaultTargetPlatform == TargetPlatform.iOS
-              ? CupertinoSwitch(
-                  value: value,
-                  onChanged: onChanged,
-                  activeTrackColor: trackBlue,
-                )
-              : Switch(
-                  value: value,
-                  onChanged: onChanged,
-                  activeTrackColor: trackBlue,
+    final isEnabled = widget.onChanged != null;
+    final nativeIOS = defaultTargetPlatform == TargetPlatform.iOS;
+    return BackSwipeExclusion(
+      child: SizedBox(
+        width: 58,
+        height: 48,
+        child: nativeIOS
+            ? Semantics(
+                toggled: widget.value,
+                enabled: isEnabled,
+                onTap: isEnabled
+                    ? () => widget.onChanged!(!widget.value)
+                    : null,
+                excludeSemantics: true,
+                child: UiKitView(
+                  viewType: 'NativeGlassSwitch',
+                  creationParams: config,
+                  creationParamsCodec: const StandardMessageCodec(),
+                  onPlatformViewCreated: (id) {
+                    if (!mounted) return;
+                    final bridge = MethodChannel('NativeGlassControl_$id');
+                    channel = bridge;
+                    bridge.setMethodCallHandler((call) async {
+                      if (mounted && call.method == 'changed') {
+                        widget.onChanged?.call(call.arguments as bool);
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted)
+                            bridge.invokeMethod<void>('update', config);
+                        });
+                        WidgetsBinding.instance.scheduleFrame();
+                      }
+                    });
+                    bridge.invokeMethod<void>('update', config);
+                  },
                 ),
-        ),
+              )
+            : Stack(
+                alignment: Alignment.center,
+                children: [
+                  const SizedBox(width: 52, height: 32, child: ControlGlass()),
+                  if (Theme.of(context).platform == TargetPlatform.iOS)
+                    CupertinoSwitch(
+                      value: widget.value,
+                      onChanged: widget.onChanged,
+                      activeTrackColor: trackGreen,
+                    )
+                  else
+                    Switch(
+                      value: widget.value,
+                      onChanged: widget.onChanged,
+                      activeTrackColor: trackGreen.withValues(alpha: .90),
+                      activeThumbColor: Colors.white,
+                    ),
+                ],
+              ),
       ),
     );
   }
@@ -467,10 +533,12 @@ class LiveSearch extends StatefulWidget {
     required this.label,
     required this.changed,
     this.initialQuery = '',
+    this.typed,
   });
   final String initialQuery;
   final String label;
   final ValueChanged<String> changed;
+  final ValueChanged<String>? typed;
   @override
   State<LiveSearch> createState() => _LiveSearchState();
 }
@@ -496,6 +564,7 @@ class _LiveSearchState extends State<LiveSearch> {
       textInputAction: TextInputAction.search,
       onChanged: (v) {
         timer?.cancel();
+        widget.typed?.call(v.trim());
         timer = Timer(
           const Duration(milliseconds: 180),
           () => widget.changed(v.trim()),

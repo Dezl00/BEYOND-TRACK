@@ -19,17 +19,53 @@ import 'api.dart';
 void main() => runApp(const TrackApp());
 const blue = Color(0xff0759ea);
 
+class OtpDigitInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final normalized = latinDigits(
+      newValue.text,
+    ).replaceAll(RegExp(r'[^0-9]'), '');
+    final text = normalized.length > 6
+        ? normalized.substring(0, 6)
+        : normalized;
+    final rawOffset = newValue.selection.isValid
+        ? newValue.selection.extentOffset
+        : newValue.text.length;
+    final prefix = latinDigits(
+      newValue.text.substring(
+        0,
+        rawOffset.clamp(0, newValue.text.length).toInt(),
+      ),
+    ).replaceAll(RegExp(r'[^0-9]'), '');
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(
+        offset: prefix.length.clamp(0, text.length).toInt(),
+      ),
+      composing: TextRange.empty,
+    );
+  }
+}
+
 class _OpeningScreen extends StatelessWidget {
-  const _OpeningScreen({required this.onRetry});
+  const _OpeningScreen({
+    required this.onRetry,
+    required this.arabic,
+    required this.dark,
+    required this.busy,
+  });
   final VoidCallback onRetry;
+  final bool arabic, dark, busy;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
-    body: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onRetry,
-      child: LayoutBuilder(
+  Widget build(BuildContext context) {
+    final foreground = dark ? Colors.white : const Color(0xff353535);
+    return Scaffold(
+      backgroundColor: dark ? Colors.black : Colors.white,
+      body: LayoutBuilder(
         builder: (context, bounds) => Stack(
           children: [
             Positioned.fill(
@@ -40,11 +76,10 @@ class _OpeningScreen extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          'Welcome to',
-                          textDirection: TextDirection.ltr,
+                        Text(
+                          arabic ? 'مرحبًا بك في' : 'Welcome to',
                           style: TextStyle(
-                            color: Color(0xff353535),
+                            color: foreground,
                             fontSize: 20,
                             fontWeight: FontWeight.w500,
                             letterSpacing: 1.1,
@@ -52,10 +87,23 @@ class _OpeningScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 22),
                         SvgPicture.asset(
-                          'assets/brand/logo.svg',
+                          'assets/brand/${dark ? 'logo-dark' : 'logo'}.svg',
                           width: (bounds.maxWidth * .76)
                               .clamp(220.0, 330.0)
                               .toDouble(),
+                        ),
+                        const SizedBox(height: 26),
+                        FilledButton.icon(
+                          onPressed: busy ? null : onRetry,
+                          icon: busy
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.lock_open_rounded),
+                          label: Text(arabic ? 'فتح التطبيق' : 'Unlock app'),
                         ),
                       ],
                     ),
@@ -75,8 +123,8 @@ class _OpeningScreen extends StatelessWidget {
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _OpeningWaves extends CustomPainter {
@@ -262,12 +310,18 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   }
 
   final homePage = GlobalKey();
+  final homeRevision = ValueNotifier<int>(0);
   final messenger = GlobalKey<ScaffoldMessengerState>();
   BuildContext? get toastContext =>
       homePage.currentContext ?? messenger.currentContext;
   void toastError(String message) {
     final target = toastContext;
     if (target != null) TrackToast.error(target, message);
+  }
+
+  void updateHome(VoidCallback change) {
+    setState(change);
+    homeRevision.value++;
   }
 
   StreamSubscription<RemoteMessage>? foregroundMessage;
@@ -278,7 +332,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     if (id is String && RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(id) && mounted) {
       final home = homePage.currentContext;
       if (home != null) Navigator.of(home).popUntil((route) => route.isFirst);
-      setState(() => notifiedRequest = id);
+      updateHome(() => notifiedRequest = id);
     }
   }
 
@@ -370,7 +424,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         !api.pickingFile &&
         !authenticating &&
         !locked)
-      setState(() => locked = true);
+      updateHome(() => locked = true);
     if (state == AppLifecycleState.resumed && locked && !authenticating) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && locked && !authenticating) unawaited(unlock());
@@ -390,6 +444,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     code.dispose();
     devicePush.detach();
     pushState.dispose();
+    homeRevision.dispose();
     api.client.close();
     super.dispose();
   }
@@ -425,7 +480,12 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   Future<void> unlock() async {
     if (authenticating) return;
     authenticating = true;
+    if (mounted) setState(() {});
     try {
+      locale = await api.storage.read(key: 'locale') ?? 'ar';
+      api.locale = locale;
+      dark = await api.storage.read(key: 'theme') == 'dark';
+      if (mounted) setState(() {});
       final ok = await const MethodChannel(
         'online.beyondtrack.app/device',
       ).invokeMethod<bool>('unlock');
@@ -438,11 +498,12 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         );
         return;
       }
-      locale = await api.storage.read(key: 'locale') ?? 'ar';
-      api.locale = locale;
-      dark = await api.storage.read(key: 'theme') == 'dark';
-      api.session = await api.storage.read(key: 'session');
-      if (api.session != null) {
+      final storedSession = await api.storage.read(key: 'session');
+      if (api.session != storedSession) {
+        api.session = storedSession;
+        profile = null;
+      }
+      if (api.session != null && profile == null) {
         try {
           profile = await loadProfile();
           unawaited(restorePush());
@@ -451,18 +512,18 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           toastError(e.toString());
         }
       }
-      setState(() => locked = false);
+      updateHome(() => locked = false);
       startSync();
     } catch (e) {
       toastError(e.toString());
     } finally {
-      authenticating = false;
+      if (mounted) setState(() => authenticating = false);
     }
   }
 
   Future<void> savingDisplay = Future.value();
   Future<void> preferences({String? language, bool? night}) async {
-    setState(() {
+    updateHome(() {
       locale = language ?? locale;
       dark = night ?? dark;
       api.locale = locale;
@@ -500,6 +561,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   Future<void> submit() async {
     if (busy) return;
     setState(() => busy = true);
+    homeRevision.value++;
     try {
       final data = switch (mode) {
         'otp' => {'challenge': challenge, 'code': code.text.trim()},
@@ -538,7 +600,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     } catch (e) {
       toastError(e.toString());
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        homeRevision.value++;
+      }
     }
   }
 
@@ -569,7 +634,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       queue?.active = false;
       queue = null;
       await api.clear();
-      setState(() => profile = null);
+      updateHome(() => profile = null);
     } catch (e) {
       toastError(e.toString());
     }
@@ -583,7 +648,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final day = trackColors(false), scheme = trackColors(dark);
     return MaterialApp(
-      key: ValueKey(locked),
       scaffoldMessengerKey: messenger,
       debugShowCheckedModeBanner: false,
       locale: Locale(locale),
@@ -598,13 +662,21 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom > 0 ? 44 : 0,
+            AbsorbPointer(
+              absorbing: locked,
+              child: ExcludeSemantics(
+                excluding: locked,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    bottom: MediaQuery.viewInsetsOf(context).bottom > 0
+                        ? 44
+                        : 0,
+                  ),
+                  child: ThemeReveal(key: reveal, child: child!),
+                ),
               ),
-              child: ThemeReveal(key: reveal, child: child!),
             ),
-            if (MediaQuery.viewInsetsOf(context).bottom > 0)
+            if (!locked && MediaQuery.viewInsetsOf(context).bottom > 0)
               Positioned(
                 left: 0,
                 right: 0,
@@ -620,6 +692,15 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                       child: Text(locale == 'ar' ? 'تم' : 'Done'),
                     ),
                   ),
+                ),
+              ),
+            if (locked)
+              Positioned.fill(
+                child: _OpeningScreen(
+                  onRetry: unlock,
+                  arabic: locale == 'ar',
+                  dark: dark,
+                  busy: authenticating,
                 ),
               ),
           ],
@@ -672,7 +753,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         ),
         switchTheme: SwitchThemeData(
           trackColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? trackBlue : null,
+            (s) => s.contains(WidgetState.selected) ? trackGreen : null,
           ),
           thumbColor: WidgetStateProperty.resolveWith(
             (s) => s.contains(WidgetState.selected) ? Colors.white : null,
@@ -748,35 +829,36 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           ),
         ),
       ),
-      home: Builder(
-        key: homePage,
-        builder: (ctx) => locked
-            ? _OpeningScreen(onRetry: unlock)
-            : profile == null
-            ? login(ctx)
-            : notifiedRequest != null &&
-                  profile!['force_password_change'] != true
-            ? PopScope(
-                canPop: false,
-                onPopInvokedWithResult: (popped, _) {
-                  if (!popped) setState(() => notifiedRequest = null);
-                },
-                child: RequestDetail(
+      home: ValueListenableBuilder<int>(
+        valueListenable: homeRevision,
+        builder: (context, _, __) => Builder(
+          key: homePage,
+          builder: (ctx) => profile == null
+              ? login(ctx)
+              : notifiedRequest != null &&
+                    profile!['force_password_change'] != true
+              ? PopScope(
+                  canPop: false,
+                  onPopInvokedWithResult: (popped, _) {
+                    if (!popped) updateHome(() => notifiedRequest = null);
+                  },
+                  child: RequestDetail(
+                    api: api,
+                    id: notifiedRequest!,
+                    close: () => updateHome(() => notifiedRequest = null),
+                  ),
+                )
+              : profile!['force_password_change'] == true
+              ? account(ctx)
+              : Overview(
+                  key: ValueKey(profile!['id']),
                   api: api,
-                  id: notifiedRequest!,
-                  close: () => setState(() => notifiedRequest = null),
+                  queue: queue,
+                  profile: profile!,
+                  arabic: locale == 'ar',
+                  account: account(ctx),
                 ),
-              )
-            : profile!['force_password_change'] == true
-            ? account(ctx)
-            : Overview(
-                key: ValueKey(profile!['id']),
-                api: api,
-                queue: queue,
-                profile: profile!,
-                arabic: locale == 'ar',
-                account: account(ctx),
-              ),
+        ),
       ),
     );
   }
@@ -865,10 +947,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                         controller: code,
                         keyboardType: TextInputType.number,
                         autofillHints: const [AutofillHints.oneTimeCode],
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(6),
-                        ],
+                        inputFormatters: [OtpDigitInputFormatter()],
                         decoration: InputDecoration(
                           labelText: t('رمز التحقق', 'Verification code'),
                         ),
@@ -1002,7 +1081,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       });
       profile = await loadProfile();
       unawaited(restorePush());
-      setState(() {});
+      updateHome(() {});
     } catch (e) {
       toastError(e.toString());
     }
@@ -1112,12 +1191,13 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             t('إعدادات الحساب', 'Account settings'),
             tap: () async {
               final updated = await Navigator.of(context).push<Map>(
-                SwipeBackPageRoute(
+                trackPageRoute(
+                  context,
                   builder: (_) => ProfileSettings(api: api, profile: me),
                 ),
               );
               if (updated != null && mounted && profile?['id'] == me['id'])
-                setState(
+                updateHome(
                   () =>
                       profile = {...me, ...Map<String, dynamic>.from(updated)},
                 );
@@ -1192,25 +1272,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 item.$2,
                 item.$3,
                 tap: () async {
-                  try {
-                    await Future.wait([
-                      api.prepare('/api/v1/pages/security'),
-                      api.prepare('/api/v1/pages/notification-preferences'),
-                      if (item.$1 == 'notification-preferences' &&
-                          (me['is_owner'] == true ||
-                              (me['permissions'] as List).contains(
-                                'settings.edit',
-                              )))
-                        api.prepare('/api/v1/pages/system'),
-                    ]);
-                  } catch (e) {
-                    if (context.mounted)
-                      TrackToast.error(context, e.toString());
-                    return;
-                  }
                   if (!context.mounted) return;
                   await Navigator.of(context).push(
-                    SwipeBackPageRoute(
+                    trackPageRoute(
+                      context,
                       builder: (_) => AccountSettings(
                         api: api,
                         deviceSwitch: item.$1 != 'notification-preferences'

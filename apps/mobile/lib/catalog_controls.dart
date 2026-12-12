@@ -27,10 +27,19 @@ class _CatalogFiltersState extends State<CatalogFilters> {
       ? ['القسم الرئيسي', 'القسم الثانوي', 'القسم الفرعي']
       : ['Main section', 'Secondary section', 'Subsection'];
   void change(int i, Map? row) => setState(() {
-    for (final key in catalogLevels.skip(i)) {
-      selected.remove(key);
+    final key = catalogLevels[i];
+    final oldId = selected[key]?['id']?.toString();
+    final newId = row?['id']?.toString();
+    if (oldId != newId) {
+      for (final child in catalogLevels.skip(i + 1)) {
+        selected.remove(child);
+      }
+      if (row == null) {
+        selected.remove(key);
+      } else {
+        selected[key] = row;
+      }
     }
-    if (row != null) selected[catalogLevels[i]] = row;
     picking = null;
   });
   @override

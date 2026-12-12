@@ -271,8 +271,7 @@ class _ImportBoqState extends State<ImportBoq> {
     appBar: TrackHeader(
       api: widget.api,
       title: t('استيراد جدول الكميات', 'Import BOQ'),
-      selectable: !busy,
-      afterChange: () => Navigator.pop(context),
+      selectable: !busy && rows.isEmpty,
     ),
     body: ListView.builder(
       padding: const EdgeInsets.all(16),

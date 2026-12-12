@@ -53,7 +53,14 @@ class _RequestOperationState extends State<RequestOperation> {
         ],
       ),
     );
-    if (selected == null || selected.isEmpty || !mounted) return;
+    if (selected == null || !mounted) return;
+    if (selected.isEmpty) {
+      setState(() {
+        supplier = '';
+        supplierName = '';
+      });
+      return;
+    }
     final row = selected.first;
     setState(() => busy = true);
     try {
@@ -124,14 +131,29 @@ class _RequestOperationState extends State<RequestOperation> {
 
   Future<void> save() async {
     if (busy) return;
+    const attachmentActions = {'quotations', 'payment', 'invoice', 'receive'};
+    if (attachmentActions.contains(action) && evidence.isEmpty) {
+      TrackToast.error(
+        context,
+        t(
+          'أرفق المستند المطلوب قبل الإرسال',
+          'Attach the required document before sending',
+        ),
+      );
+      return;
+    }
     if (action == 'quotations' &&
         (supplier.isEmpty ||
             date.isEmpty ||
             lines.any((l) {
-              final price = double.tryParse(
-                latinDigits(amounts[l['id']]?['price'] ?? ''),
-              );
-              return price == null || !price.isFinite || price < 0;
+              final raw = latinDigits(
+                amounts[l['id']]?['price'] ?? '',
+              ).replaceAll('٫', '.');
+              final price = double.tryParse(raw);
+              return price == null ||
+                  !price.isFinite ||
+                  price < 0 ||
+                  !RegExp(r'^\d{1,12}(\.\d{1,2})?$').hasMatch(raw);
             }))) {
       TrackToast.error(
         context,
@@ -166,7 +188,12 @@ class _RequestOperationState extends State<RequestOperation> {
               'expectedAt': date,
               'prices': [
                 for (final l in lines)
-                  {'id': l['id'], 'price': amounts[l['id']]?['price'] ?? ''},
+                  {
+                    'id': l['id'],
+                    'price': latinDigits(
+                      amounts[l['id']]?['price'] ?? '',
+                    ).replaceAll('٫', '.'),
+                  },
               ],
             },
           ],
@@ -284,8 +311,7 @@ class _RequestOperationState extends State<RequestOperation> {
           appBar: TrackHeader(
             api: widget.api,
             title: widget.title,
-            selectable: !busy,
-            afterChange: () => Navigator.pop(context),
+            selectable: false,
           ),
           bottomNavigationBar: SafeArea(
             top: false,
@@ -295,11 +321,26 @@ class _RequestOperationState extends State<RequestOperation> {
                 busy: busy,
                 onSubmit: save,
                 label: switch (action) {
-                  'technicalReview' => t('اسحب لإرسال المراجعة', 'Slide to send review'),
-                  'receive' => t('اسحب لتأكيد الاستلام', 'Slide to confirm receipt'),
-                  'payment' => t('اسحب لتأكيد الدفع', 'Slide to confirm payment'),
-                  'invoice' => t('اسحب لإرسال الفاتورة', 'Slide to send invoice'),
-                  'overage' => t('اسحب لاعتماد التجاوز', 'Slide to approve overage'),
+                  'technicalReview' => t(
+                    'اسحب لإرسال المراجعة',
+                    'Slide to send review',
+                  ),
+                  'receive' => t(
+                    'اسحب لتأكيد الاستلام',
+                    'Slide to confirm receipt',
+                  ),
+                  'payment' => t(
+                    'اسحب لتأكيد الدفع',
+                    'Slide to confirm payment',
+                  ),
+                  'invoice' => t(
+                    'اسحب لإرسال الفاتورة',
+                    'Slide to send invoice',
+                  ),
+                  'overage' => t(
+                    'اسحب لاعتماد التجاوز',
+                    'Slide to approve overage',
+                  ),
                   'edit' => t('اسحب لحفظ التعديلات', 'Slide to save changes'),
                   _ => t('اسحب للتأكيد', 'Slide to confirm'),
                 },
@@ -372,42 +413,82 @@ class _RequestOperationState extends State<RequestOperation> {
                 'overage',
               ].contains(action))
                 for (final l in lines) ...[
-                  if (action != 'technicalReview') ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(latinDigits(l['material_name'].toString())),
-                    subtitle: Text(
-                      '${quantityText(l['quantity'])} ${l['unit_name'] ?? ''}',
+                  if (action != 'technicalReview')
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(latinDigits(l['material_name'].toString())),
+                      subtitle: Text(
+                        '${quantityText(l['quantity'])} ${l['unit_name'] ?? ''}',
+                      ),
                     ),
-                  ),
                   if (action == 'technicalReview') ...[
-                    Row(children: [
-                      Expanded(child: Text(latinDigits(l['material_name'].toString()), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
-                      const SizedBox(width: 6),
-                      Text(quantityText(l['quantity']), style: const TextStyle(fontWeight: FontWeight.w600)),
-                      const SizedBox(width: 6),
-                      for (final choice in [true, false]) ...[
-                        InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => setState(() => decisions[l['id']] = choice),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: decisions[l['id']] == choice ? (choice ? const Color(0xffd9f5df) : const Color(0xffffdcdc)) : const Color(0xffeeeeee),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(choice ? t('اعتماد', 'Approve') : t('رفض', 'Reject'), style: TextStyle(fontSize: 11, color: decisions[l['id']] == choice ? (choice ? const Color(0xff159447) : const Color(0xffd93636)) : Colors.black)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            latinDigits(l['material_name'].toString()),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                         ),
-                        if (choice) const SizedBox(width: 6),
+                        const SizedBox(width: 6),
+                        Text(
+                          quantityText(l['quantity']),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(width: 6),
+                        for (final choice in [true, false]) ...[
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () =>
+                                setState(() => decisions[l['id']] = choice),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: decisions[l['id']] == choice
+                                    ? (choice
+                                          ? const Color(0xffd9f5df)
+                                          : const Color(0xffffdcdc))
+                                    : const Color(0xffeeeeee),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                choice
+                                    ? t('اعتماد', 'Approve')
+                                    : t('رفض', 'Reject'),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: decisions[l['id']] == choice
+                                      ? (choice
+                                            ? const Color(0xff159447)
+                                            : const Color(0xffd93636))
+                                      : Colors.black,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (choice) const SizedBox(width: 6),
+                        ],
                       ],
-                    ]),
+                    ),
                     const SizedBox(height: 8),
-                    Text(latinDigits((l['notes'] ?? '').toString()), style: Theme.of(context).textTheme.bodySmall),
+                    Text(
+                      latinDigits((l['notes'] ?? '').toString()),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       onChanged: (v) => comments[l['id']] = v,
                       maxLength: 1000,
-                      decoration: InputDecoration(labelText: decisions[l['id']] == false ? t('سبب الرفض', 'Rejection reason') : t('ملاحظة', 'Note')),
+                      decoration: InputDecoration(
+                        labelText: decisions[l['id']] == false
+                            ? t('سبب الرفض', 'Rejection reason')
+                            : t('ملاحظة', 'Note'),
+                      ),
                     ),
                   ] else
                     for (final e
@@ -469,9 +550,19 @@ class _RequestOperationState extends State<RequestOperation> {
       titleContent: Row(
         textDirection: TextDirection.ltr,
         children: [
-          Text(latinDigits(widget.request['number'].toString()), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          Text(
+            latinDigits(widget.request['number'].toString()),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
           const Spacer(),
-          Flexible(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14))),
+          Flexible(
+            child: Text(
+              widget.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 14),
+            ),
+          ),
         ],
       ),
     ),
@@ -498,15 +589,26 @@ class _RequestOperationState extends State<RequestOperation> {
                   foregroundColor: Colors.black,
                   side: BorderSide.none,
                   minimumSize: const Size.fromHeight(42),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
                 onPressed: busy ? null : chooseSupplier,
-                child: Row(children: [
-                  const Icon(Icons.storefront_outlined, size: 18),
-                  const SizedBox(width: 5),
-                  Expanded(child: Text(supplierName.isEmpty ? t('المورد', 'Supplier') : supplierName, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-                ],
+                child: Row(
+                  children: [
+                    const Icon(Icons.storefront_outlined, size: 18),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        supplierName.isEmpty
+                            ? t('المورد', 'Supplier')
+                            : supplierName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                  ],
                 ),
               ),
             ),
@@ -518,15 +620,27 @@ class _RequestOperationState extends State<RequestOperation> {
                   foregroundColor: Colors.black,
                   side: BorderSide.none,
                   minimumSize: const Size.fromHeight(42),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
                 onPressed: busy ? null : chooseDelivery,
-                child: Row(children: [
-                  const Icon(Icons.calendar_month_outlined, size: 18),
-                  const SizedBox(width: 5),
-                  Expanded(child: Text(date.isEmpty ? t('تاريخ التوريد', 'Delivery date') : displayDate(context, date), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-                ]),
+                child: Row(
+                  children: [
+                    const Icon(Icons.calendar_month_outlined, size: 18),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        date.isEmpty
+                            ? t('تاريخ التوريد', 'Delivery date')
+                            : displayDate(context, date),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                  ],
+                ),
               ),
             ),
           ],
