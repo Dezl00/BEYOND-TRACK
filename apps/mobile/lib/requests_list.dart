@@ -169,16 +169,28 @@ class _RequestsListState extends State<RequestsList> {
           child: Container(
             height: 40,
             padding: const EdgeInsets.symmetric(horizontal: 9),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-            ),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.calendar_today_outlined, size: 15, color: Colors.black),
+                const Icon(
+                  Icons.calendar_today_outlined,
+                  size: 15,
+                  color: Colors.black,
+                ),
                 const SizedBox(width: 4),
-                Text(label, style: TextStyle(fontSize: 12, color: selected ? Colors.black : Colors.black87)),
-                const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Colors.black),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: selected ? Colors.black : Colors.black87,
+                  ),
+                ),
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: Colors.black,
+                ),
               ],
             ),
           ),
@@ -209,7 +221,7 @@ class _RequestsListState extends State<RequestsList> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                dateFilterButton(context),
+                SizedBox(width: 118, child: dateFilterButton(context)),
               ],
             ),
             const SizedBox(height: 12),
@@ -389,12 +401,21 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
     final today = _riyadhToday();
     return switch (value) {
       'today' => (preset: value, from: today, to: today),
-      'week' => (preset: value, from: today.subtract(const Duration(days: 6)), to: today),
-      'month' => (preset: value, from: today.subtract(const Duration(days: 29)), to: today),
+      'week' => (
+        preset: value,
+        from: today.subtract(const Duration(days: 6)),
+        to: today,
+      ),
+      'month' => (
+        preset: value,
+        from: today.subtract(const Duration(days: 29)),
+        to: today,
+      ),
       'custom' => (preset: value, from: from, to: to),
       _ => (preset: 'all', from: null, to: null),
     };
   }
+
   String label(String value) => switch (value) {
     'all' => t('كل الطلبات', 'Any time'),
     'today' => t('اليوم', 'Today'),
@@ -431,7 +452,9 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
       child: Material(
         color: trackSurface(context),
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .70),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .70,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -468,11 +491,7 @@ class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
                         title: label(option),
                         selected: preset == option,
                         onTap: () {
-                          if (option == 'custom') {
-                            setState(() => preset = option);
-                          } else {
-                            Navigator.pop(context, resultFor(option));
-                          }
+                          setState(() => preset = option);
                         },
                       ),
                     if (preset == 'custom') ...[

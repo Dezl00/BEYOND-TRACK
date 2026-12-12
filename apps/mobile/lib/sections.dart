@@ -8,6 +8,7 @@ import 'track_header.dart';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'section_labels.dart';
+import 'page_motion.dart';
 
 const sectionIcons = <String, IconData>{
   'projects': Icons.domain_outlined,
@@ -250,16 +251,14 @@ class _NotificationDateFilterSheetState
                 shrinkWrap: true,
                 children: [
                   for (final option in options)
-                    RadioListTile<String>(
-                      value: option.$1,
-                      groupValue: preset,
+                    ListTile(
+                      leading: Icon(
+                        preset == option.$1
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                      ),
                       title: Text(option.$2),
-                      onChanged: (value) {
-                        if (value == null) return;
-                        setState(() => preset = value);
-                        if (value != 'custom')
-                          Navigator.pop(context, result(value));
-                      },
+                      onTap: () => setState(() => preset = option.$1),
                     ),
                   if (preset == 'custom') ...[
                     ListTile(
@@ -286,29 +285,27 @@ class _NotificationDateFilterSheetState
                 ],
               ),
             ),
-            if (preset == 'custom')
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(context, result('all')),
-                        child: Text(t('إعادة ضبط', 'Reset')),
-                      ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => setState(() => preset = 'all'),
+                      child: Text(t('إعادة ضبط', 'Reset')),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton(
-                        onPressed: () =>
-                            Navigator.pop(context, result('custom')),
-                        child: Text(t('تطبيق', 'Apply')),
-                      ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(context, result(preset)),
+                      child: Text(t('تطبيق', 'Apply')),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+            ),
           ],
         ),
       ),
@@ -694,9 +691,9 @@ class _SectionPageState extends State<SectionPage> {
   Future<void> importCatalog() async {
     if (selectedProject.isEmpty) await chooseProject(context, widget.api);
     if (!mounted || selectedProject.isEmpty) return;
-    final saved = await Navigator.of(
-      context,
-    ).push<bool>(MaterialPageRoute(builder: (_) => ImportBoq(api: widget.api)));
+    final saved = await Navigator.of(context).push<bool>(
+      SwipeBackPageRoute(builder: (_) => ImportBoq(api: widget.api)),
+    );
     if (saved == true && mounted) {
       await load();
       if (mounted)
@@ -861,7 +858,7 @@ class _SectionPageState extends State<SectionPage> {
     );
     final saved = await Navigator.push<dynamic>(
       context,
-      MaterialPageRoute(builder: (_) => editor),
+      SwipeBackPageRoute(builder: (_) => editor),
     );
     if (mounted && (saved == true || saved is Map)) {
       if (keyName == 'projects' &&
@@ -1337,62 +1334,58 @@ class _SectionPageState extends State<SectionPage> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Material(
-                      color: const Color(0xffeeeeee),
-                      borderRadius: BorderRadius.circular(8),
-                      child: InkWell(
+                    SizedBox(
+                      width: 104,
+                      child: Material(
+                        color: const Color(0xffeeeeee),
                         borderRadius: BorderRadius.circular(8),
-                        onTap: chooseNotificationDates,
-                        child: SizedBox(
-                          height: 40,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 9),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.calendar_today_outlined,
-                                  size: 15,
-                                  color: Colors.black,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  switch (notificationDatePreset) {
-                                    'today' => t('اليوم', 'Today'),
-                                    'week' => t('آخر أسبوع', 'Last 7 days'),
-                                    'month' => t('آخر شهر', 'Last 30 days'),
-                                    'custom' => t('مخصص', 'Custom'),
-                                    _ => t('التاريخ', 'Date'),
-                                  },
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.black87,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: chooseNotificationDates,
+                          child: SizedBox(
+                            height: 40,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.calendar_today_outlined,
+                                    size: 15,
+                                    color: Colors.black,
                                   ),
-                                ),
-                                const Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 16,
-                                  color: Colors.black,
-                                ),
-                              ],
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      switch (notificationDatePreset) {
+                                        'today' => t('اليوم', 'Today'),
+                                        'week' => t('آخر أسبوع', 'Last 7 days'),
+                                        'month' => t('آخر شهر', 'Last 30 days'),
+                                        'custom' => t('مخصص', 'Custom'),
+                                        _ => t('التاريخ', 'Date'),
+                                      },
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.black87,
+                                      ),
+                                    ),
+                                  ),
+                                  const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: Colors.black,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    if (notificationDatePreset != 'all')
-                      IconButton(
-                        tooltip: t('مسح التاريخ', 'Clear dates'),
-                        icon: const Icon(Icons.close),
-                        onPressed: () {
-                          setState(() {
-                            notificationDates = null;
-                            notificationDatePreset = 'all';
-                            rows.clear();
-                          });
-                          load(force: true);
-                        },
-                      ),
                   ],
                 ),
               if (keyName != 'notifications')
@@ -1613,8 +1606,7 @@ Future<void> openRequestDetail(
   String id,
 ) async {
   await Navigator.of(context).push(
-    MaterialPageRoute(
-      allowSnapshotting: false,
+    SwipeBackPageRoute(
       builder: (_) => RequestDetail(api: api, id: id),
     ),
   );
@@ -1821,7 +1813,7 @@ class _RequestDetailState extends State<RequestDetail> {
     if (submitting) return;
     final originalProject = widget.api.project.value.id;
     final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
+      SwipeBackPageRoute(
         builder: (_) => RequestOperation(
           api: widget.api,
           request: request,

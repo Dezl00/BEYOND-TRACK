@@ -1112,7 +1112,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             t('إعدادات الحساب', 'Account settings'),
             tap: () async {
               final updated = await Navigator.of(context).push<Map>(
-                MaterialPageRoute(
+                SwipeBackPageRoute(
                   builder: (_) => ProfileSettings(api: api, profile: me),
                 ),
               );
@@ -1210,7 +1210,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                   }
                   if (!context.mounted) return;
                   await Navigator.of(context).push(
-                    MaterialPageRoute(
+                    SwipeBackPageRoute(
                       builder: (_) => AccountSettings(
                         api: api,
                         deviceSwitch: item.$1 != 'notification-preferences'

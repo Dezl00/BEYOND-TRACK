@@ -2,6 +2,13 @@ import 'package:flutter/material.dart';
 
 final Set<int> swipeBackExcludedPointers = {};
 
+class SwipeBackPageRoute<T> extends MaterialPageRoute<T> {
+  SwipeBackPageRoute({required super.builder, super.settings});
+
+  @override
+  bool get opaque => false;
+}
+
 class DirectionalPageMotion extends PageTransitionsBuilder {
   const DirectionalPageMotion();
   @override
@@ -92,10 +99,6 @@ class _SwipeBackState extends State<_SwipeBack> {
           Future<void>.delayed(const Duration(milliseconds: 190), () {
             if (!mounted) return;
             widget.onBack();
-            setState(() {
-              drag = 0;
-              settling = false;
-            });
           });
         } else {
           setState(() {

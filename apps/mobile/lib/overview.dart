@@ -9,6 +9,7 @@ import 'requests_list.dart';
 import 'sections.dart';
 import 'submissions.dart';
 import 'track_header.dart';
+import 'page_motion.dart';
 
 class Overview extends StatefulWidget {
   const Overview({
@@ -228,7 +229,7 @@ class _OverviewState extends State<Overview> {
     }
     if (!allowedSections(widget.profile).contains(key)) return;
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      SwipeBackPageRoute<void>(
         builder: (_) => SectionPage(
           key: ValueKey('$key:${widget.arabic}'),
           api: widget.api,
@@ -308,94 +309,105 @@ class _OverviewState extends State<Overview> {
         bottomNavigationBar: KeyedSubtree(
           key: const ValueKey('primaryNavigation'),
           child: ios
-              ? Center(
-                  heightFactor: 1,
+              ? SafeArea(
+                  top: false,
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 0),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 500),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: Directionality(
-                          textDirection: widget.arabic
-                              ? TextDirection.rtl
-                              : TextDirection.ltr,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              if (canCreate && widget.queue != null) ...[
-                                GlassHeaderButton(
-                                  symbol: 'plus',
-                                  semanticLabel: widget.arabic
-                                      ? 'طلب جديد'
-                                      : 'New request',
-                                  onPressed: createRequest,
-                                  width: 49,
-                                  height: 49,
-                                ),
-                                const SizedBox(width: 5),
-                              ],
-                              Expanded(
-                                child: NativeGlassNavBar(
-                                  tabs: [
-                                    for (final key in tabs)
-                                      NativeGlassNavBarItem(
-                                        label: labels[key]!,
-                                        symbol: symbols[key]!,
-                                        selectedSymbol: '${symbols[key]!}.fill',
-                                      ),
-                                  ],
-                                  currentIndex: selected,
-                                  onTap: selectIndex,
-                                  tintColor:
-                                      Theme.of(context).brightness ==
-                                          Brightness.dark
-                                      ? blue
-                                      : blue,
-                                  fallback: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.center,
-                                    children: [
-                                      Expanded(
-                                        child: ClipRRect(
-                                          borderRadius: BorderRadius.circular(
-                                            40,
+                    padding: const EdgeInsets.fromLTRB(13, 4, 13, 8),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 500),
+                        child: SizedBox(
+                          height: 58,
+                          width: double.infinity,
+                          child: Directionality(
+                            textDirection: widget.arabic
+                                ? TextDirection.rtl
+                                : TextDirection.ltr,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                if (canCreate && widget.queue != null) ...[
+                                  GlassHeaderButton(
+                                    symbol: 'plus',
+                                    semanticLabel: widget.arabic
+                                        ? 'طلب جديد'
+                                        : 'New request',
+                                    onPressed: createRequest,
+                                    width: 49,
+                                    height: 49,
+                                  ),
+                                  const SizedBox(width: 5),
+                                ],
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 58,
+                                    child: NativeGlassNavBar(
+                                      tabs: [
+                                        for (final key in tabs)
+                                          NativeGlassNavBarItem(
+                                            label: labels[key]!,
+                                            symbol: symbols[key]!,
+                                            selectedSymbol:
+                                                '${symbols[key]!}.fill',
                                           ),
-                                          child: BackdropFilter(
-                                            filter: ImageFilter.blur(
-                                              sigmaX: 14,
-                                              sigmaY: 14,
-                                            ),
-                                            child: NavigationBar(
-                                              backgroundColor: Theme.of(context)
-                                                  .colorScheme
-                                                  .surface
-                                                  .withValues(alpha: .35),
-                                              surfaceTintColor:
-                                                  Colors.transparent,
-                                              elevation: 0,
-                                              selectedIndex: selected,
-                                              onDestinationSelected:
-                                                  selectIndex,
-                                              destinations: [
-                                                for (final key in tabs)
-                                                  NavigationDestination(
-                                                    icon: Icon(icons[key]!.$1),
-                                                    selectedIcon: Icon(
-                                                      icons[key]!.$2,
-                                                    ),
-                                                    label: labels[key]!,
-                                                  ),
-                                              ],
+                                      ],
+                                      currentIndex: selected,
+                                      onTap: selectIndex,
+                                      tintColor:
+                                          Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? blue
+                                          : blue,
+                                      fallback: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          Expanded(
+                                            child: ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(40),
+                                              child: BackdropFilter(
+                                                filter: ImageFilter.blur(
+                                                  sigmaX: 14,
+                                                  sigmaY: 14,
+                                                ),
+                                                child: NavigationBar(
+                                                  backgroundColor:
+                                                      Theme.of(context)
+                                                          .colorScheme
+                                                          .surface
+                                                          .withValues(
+                                                            alpha: .35,
+                                                          ),
+                                                  surfaceTintColor:
+                                                      Colors.transparent,
+                                                  elevation: 0,
+                                                  selectedIndex: selected,
+                                                  onDestinationSelected:
+                                                      selectIndex,
+                                                  destinations: [
+                                                    for (final key in tabs)
+                                                      NavigationDestination(
+                                                        icon: Icon(
+                                                          icons[key]!.$1,
+                                                        ),
+                                                        selectedIcon: Icon(
+                                                          icons[key]!.$2,
+                                                        ),
+                                                        label: labels[key]!,
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
                                             ),
                                           ),
-                                        ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),

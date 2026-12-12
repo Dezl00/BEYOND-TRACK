@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'track_widgets.dart';
+import 'page_motion.dart';
 import 'submissions.dart';
 import 'track_header.dart';
 import 'resource_editor.dart';
@@ -13,8 +14,7 @@ Future<bool?> openRequestForm(
   bool arabic,
 ) {
   return Navigator.of(context).push<bool>(
-    MaterialPageRoute(
-      allowSnapshotting: false,
+    SwipeBackPageRoute(
       builder: (_) =>
           RequestForm(api: api, queue: queue, project: project, arabic: arabic),
     ),
