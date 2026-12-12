@@ -589,10 +589,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       theme: ThemeData(
         colorScheme: scheme.copyWith(shadow: Colors.transparent),
         shadowColor: Colors.transparent,
-        pageTransitionsTheme: const PageTransitionsTheme(
+        pageTransitionsTheme: PageTransitionsTheme(
           builders: {
-            TargetPlatform.android: DirectionalPageMotion(),
-            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+            ...const PageTransitionsTheme().builders,
+            TargetPlatform.android: const DirectionalPageMotion(),
           },
         ),
         dialogTheme: DialogThemeData(
