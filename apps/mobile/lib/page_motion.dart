@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+final Set<int> swipeBackExcludedPointers = {};
+
 class DirectionalPageMotion extends PageTransitionsBuilder {
   const DirectionalPageMotion();
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 205);
+  Duration get transitionDuration => const Duration(milliseconds: 360);
   @override
   Duration get reverseTransitionDuration => transitionDuration;
 
@@ -53,30 +55,71 @@ class _SwipeBack extends StatefulWidget {
 
 class _SwipeBackState extends State<_SwipeBack> {
   Offset? start;
-  double distance = 0;
+  double drag = 0;
+  bool settling = false;
 
   @override
-  Widget build(BuildContext context) => Listener(
-    behavior: HitTestBehavior.translucent,
-    onPointerDown: (event) {
-      start = event.position;
-      distance = 0;
-    },
-    onPointerMove: (event) {
-      if (start == null) return;
-      distance = event.position.dx - start!.dx;
-    },
-    onPointerUp: (_) {
-      final rtl = Directionality.of(context) == TextDirection.rtl;
-      if (widget.enabled && (rtl ? distance < -80 : distance > 80))
-        widget.onBack();
-      start = null;
-      distance = 0;
-    },
-    onPointerCancel: (_) {
-      start = null;
-      distance = 0;
-    },
-    child: widget.child,
-  );
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final width = MediaQuery.sizeOf(context).width;
+    final sign = rtl ? -1.0 : 1.0;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) {
+        if (widget.enabled && !settling) {
+          start = event.position;
+          drag = 0;
+        }
+      },
+      onPointerMove: (event) {
+        if (start == null || swipeBackExcludedPointers.contains(event.pointer))
+          return;
+        drag = ((event.position.dx - start!.dx) * sign).clamp(0, width * .92);
+        setState(() {});
+      },
+      onPointerUp: (event) {
+        if (start == null) return;
+        if (swipeBackExcludedPointers.contains(event.pointer)) {
+          start = null;
+          drag = 0;
+          return;
+        }
+        if (drag > width * .28) {
+          setState(() {
+            drag = width;
+            settling = true;
+          });
+          Future<void>.delayed(const Duration(milliseconds: 190), () {
+            if (!mounted) return;
+            widget.onBack();
+            setState(() {
+              drag = 0;
+              settling = false;
+            });
+          });
+        } else {
+          setState(() {
+            drag = 0;
+            settling = true;
+          });
+          Future<void>.delayed(const Duration(milliseconds: 220), () {
+            if (mounted) setState(() => settling = false);
+          });
+        }
+        start = null;
+      },
+      onPointerCancel: (_) {
+        start = null;
+        drag = 0;
+      },
+      child: AnimatedContainer(
+        duration: start != null
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        transform: Matrix4.translationValues(sign * drag, 0, 0),
+        child: widget.child,
+      ),
+    );
+  }
 }

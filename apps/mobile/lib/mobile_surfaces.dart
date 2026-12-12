@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import 'page_motion.dart';
 
 const headerBadge = Color(0x2effffff);
 
@@ -170,150 +171,156 @@ class _SlideToSendState extends State<SlideToSend>
     final dark = Theme.of(context).brightness == Brightness.dark;
     const blue = Color(0xff0759ea);
     final ink = Theme.of(context).colorScheme.onSurface;
-    return Semantics(
-      label: widget.label,
-      button: true,
-      onTap: widget.busy || sending ? null : send,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final travel = (box.maxWidth - 64)
-              .clamp(1.0, double.infinity)
-              .toDouble();
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(30),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-              child: Container(
-                height: 60,
-                decoration: BoxDecoration(
-                  color: (dark ? Colors.white : blue).withValues(
-                    alpha: dark ? .12 : .08,
+    return Listener(
+      onPointerDown: (event) => swipeBackExcludedPointers.add(event.pointer),
+      onPointerUp: (event) => swipeBackExcludedPointers.remove(event.pointer),
+      onPointerCancel: (event) =>
+          swipeBackExcludedPointers.remove(event.pointer),
+      child: Semantics(
+        label: widget.label,
+        button: true,
+        onTap: widget.busy || sending ? null : send,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final travel = (box.maxWidth - 64)
+                .clamp(1.0, double.infinity)
+                .toDouble();
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(30),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  height: 68,
+                  decoration: BoxDecoration(
+                    color: (dark ? Colors.white : blue).withValues(
+                      alpha: dark ? .12 : .08,
+                    ),
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(
+                      color: dark
+                          ? Colors.white.withValues(alpha: .28)
+                          : blue.withValues(alpha: .24),
+                    ),
                   ),
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(
-                    color: dark
-                        ? Colors.white.withValues(alpha: .28)
-                        : blue.withValues(alpha: .24),
-                  ),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    AnimatedOpacity(
-                      duration: const Duration(milliseconds: 180),
-                      opacity: (1 - progress * 1.4).clamp(0.0, 1.0),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 68),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            widget.label,
-                            maxLines: 1,
-                            style: TextStyle(
-                              color: ink,
-                              fontWeight: FontWeight.w600,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      AnimatedOpacity(
+                        duration: const Duration(milliseconds: 180),
+                        opacity: (1 - progress * 1.4).clamp(0.0, 1.0),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 68),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              widget.label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: ink,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    PositionedDirectional(
-                      end: 14,
-                      child: AnimatedBuilder(
-                        animation: arrows,
-                        builder: (context, _) => Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (var i = 0; i < 3; i++)
-                              Transform.translate(
-                                offset: Offset(
-                                  (rtl ? -1 : 1) * arrows.value * 5,
-                                  0,
-                                ),
-                                child: Icon(
-                                  rtl
-                                      ? Icons.chevron_left_rounded
-                                      : Icons.chevron_right_rounded,
-                                  size: 22,
-                                  color: blue.withValues(
-                                    alpha:
-                                        (.28 +
-                                                .52 *
-                                                    ((arrows.value + i / 3) %
-                                                        1))
-                                            .clamp(0.0, 1.0),
+                      PositionedDirectional(
+                        end: 14,
+                        child: AnimatedBuilder(
+                          animation: arrows,
+                          builder: (context, _) => Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (var i = 0; i < 3; i++)
+                                Transform.translate(
+                                  offset: Offset(
+                                    (rtl ? -1 : 1) * arrows.value * 5,
+                                    0,
+                                  ),
+                                  child: Icon(
+                                    rtl
+                                        ? Icons.chevron_left_rounded
+                                        : Icons.chevron_right_rounded,
+                                    size: 22,
+                                    color: blue.withValues(
+                                      alpha:
+                                          (.28 +
+                                                  .52 *
+                                                      ((arrows.value + i / 3) %
+                                                          1))
+                                              .clamp(0.0, 1.0),
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    AnimatedPositionedDirectional(
-                      duration: dragging
-                          ? Duration.zero
-                          : const Duration(milliseconds: 440),
-                      curve: dragging ? Curves.linear : Curves.elasticOut,
-                      start: 4 + progress * travel,
-                      child: GestureDetector(
-                        onHorizontalDragStart: widget.busy || sending
-                            ? null
-                            : (_) => setState(() => dragging = true),
-                        onHorizontalDragUpdate: widget.busy || sending
-                            ? null
-                            : (d) => setState(
-                                () => progress =
-                                    (progress +
-                                            d.delta.dx *
-                                                (rtl ? -1 : 1) /
-                                                travel)
-                                        .clamp(0.0, 1.0),
-                              ),
-                        onHorizontalDragCancel: reset,
-                        onHorizontalDragEnd: widget.busy || sending
-                            ? null
-                            : (_) {
-                                if (progress >= .80) {
-                                  send();
-                                } else {
-                                  reset();
-                                }
-                              },
-                        child: Container(
-                          width: 52,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            color: blue,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: .42),
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: blue.withValues(alpha: .28),
-                                blurRadius: 12,
-                                offset: const Offset(0, 3),
-                              ),
                             ],
                           ),
-                          child: Icon(
-                            sending || widget.busy
-                                ? Icons.more_horiz
-                                : rtl
-                                ? Icons.arrow_back_rounded
-                                : Icons.arrow_forward_rounded,
-                            textDirection: TextDirection.ltr,
-                            color: Colors.white,
+                        ),
+                      ),
+                      AnimatedPositionedDirectional(
+                        duration: dragging
+                            ? Duration.zero
+                            : const Duration(milliseconds: 440),
+                        curve: dragging ? Curves.linear : Curves.elasticOut,
+                        start: 4 + progress * travel,
+                        child: GestureDetector(
+                          onHorizontalDragStart: widget.busy || sending
+                              ? null
+                              : (_) => setState(() => dragging = true),
+                          onHorizontalDragUpdate: widget.busy || sending
+                              ? null
+                              : (d) => setState(
+                                  () => progress =
+                                      (progress +
+                                              d.delta.dx *
+                                                  (rtl ? -1 : 1) /
+                                                  travel)
+                                          .clamp(0.0, 1.0),
+                                ),
+                          onHorizontalDragCancel: reset,
+                          onHorizontalDragEnd: widget.busy || sending
+                              ? null
+                              : (_) {
+                                  if (progress >= .80) {
+                                    send();
+                                  } else {
+                                    reset();
+                                  }
+                                },
+                          child: Container(
+                            width: 58,
+                            height: 58,
+                            decoration: BoxDecoration(
+                              color: blue,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: .42),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: blue.withValues(alpha: .28),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              sending || widget.busy
+                                  ? Icons.more_horiz
+                                  : rtl
+                                  ? Icons.arrow_back_rounded
+                                  : Icons.arrow_forward_rounded,
+                              textDirection: TextDirection.ltr,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

@@ -136,6 +136,186 @@ class SectionDirectory extends StatelessWidget {
   }
 }
 
+class _NotificationDateFilterSheet extends StatefulWidget {
+  const _NotificationDateFilterSheet({
+    required this.arabic,
+    required this.preset,
+    required this.dates,
+  });
+  final bool arabic;
+  final String preset;
+  final DateTimeRange? dates;
+  @override
+  State<_NotificationDateFilterSheet> createState() =>
+      _NotificationDateFilterSheetState();
+}
+
+class _NotificationDateFilterSheetState
+    extends State<_NotificationDateFilterSheet> {
+  late String preset = widget.preset;
+  DateTime get today {
+    final now = DateTime.now().toUtc().add(const Duration(hours: 3));
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  late DateTime from =
+      widget.dates?.start ?? today.subtract(const Duration(days: 6));
+  late DateTime to = widget.dates?.end ?? today;
+  String t(String ar, String en) => widget.arabic ? ar : en;
+  ({String preset, DateTimeRange? dates}) result(String value) {
+    final end = today;
+    return switch (value) {
+      'today' => (preset: value, dates: DateTimeRange(start: end, end: end)),
+      'week' => (
+        preset: value,
+        dates: DateTimeRange(
+          start: end.subtract(const Duration(days: 6)),
+          end: end,
+        ),
+      ),
+      'month' => (
+        preset: value,
+        dates: DateTimeRange(
+          start: end.subtract(const Duration(days: 29)),
+          end: end,
+        ),
+      ),
+      'custom' => (preset: value, dates: DateTimeRange(start: from, end: to)),
+      _ => (preset: 'all', dates: null),
+    };
+  }
+
+  Future<void> choose(bool start) async {
+    final date = await selectWheelDate(
+      context,
+      initialDate: start ? from : to,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2200),
+      arabic: widget.arabic,
+    );
+    if (date == null || !mounted) return;
+    setState(() {
+      if (start) {
+        from = date;
+        if (from.isAfter(to)) to = from;
+      } else {
+        to = date;
+        if (to.isBefore(from)) from = to;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final options = <(String, String)>[
+      ('all', t('كل الإشعارات', 'Any time')),
+      ('today', t('اليوم', 'Today')),
+      ('week', t('آخر أسبوع', 'Last 7 days')),
+      ('month', t('آخر شهر', 'Last 30 days')),
+      ('custom', t('فترة مخصصة', 'Custom range')),
+    ];
+    return Material(
+      color: trackSurface(context),
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .70,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      t(
+                        'فلترة الإشعارات حسب التاريخ',
+                        'Filter notifications by date',
+                      ),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final option in options)
+                    RadioListTile<String>(
+                      value: option.$1,
+                      groupValue: preset,
+                      title: Text(option.$2),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => preset = value);
+                        if (value != 'custom')
+                          Navigator.pop(context, result(value));
+                      },
+                    ),
+                  if (preset == 'custom') ...[
+                    ListTile(
+                      title: Text(t('من', 'From')),
+                      subtitle: Text(
+                        displayDate(
+                          context,
+                          from.toIso8601String().split('T').first,
+                        ),
+                      ),
+                      onTap: () => choose(true),
+                    ),
+                    ListTile(
+                      title: Text(t('إلى', 'To')),
+                      subtitle: Text(
+                        displayDate(
+                          context,
+                          to.toIso8601String().split('T').first,
+                        ),
+                      ),
+                      onTap: () => choose(false),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (preset == 'custom')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context, result('all')),
+                        child: Text(t('إعادة ضبط', 'Reset')),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: () =>
+                            Navigator.pop(context, result('custom')),
+                        child: Text(t('تطبيق', 'Apply')),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class SectionPage extends StatefulWidget {
   const SectionPage({
     super.key,
@@ -167,6 +347,7 @@ class _SectionPageState extends State<SectionPage> {
     'audit',
   ].contains(keyName);
   DateTimeRange? notificationDates;
+  String notificationDatePreset = 'all';
   bool markingAllRead = false;
   int? statusFilter;
   late List<int> statuses = departmentStatuses[widget.section] ?? [];
@@ -215,26 +396,27 @@ class _SectionPageState extends State<SectionPage> {
   }
 
   Future<void> chooseNotificationDates() async {
-    final today = DateTime.now();
-    final first = await selectWheelDate(
-      context,
-      initialDate:
-          notificationDates?.start ?? today.subtract(const Duration(days: 6)),
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2200),
-      arabic: widget.api.locale == 'ar',
-    );
-    if (first == null || !mounted) return;
-    final last = await selectWheelDate(
-      context,
-      initialDate: notificationDates?.end ?? today,
-      firstDate: first,
-      lastDate: DateTime(2200),
-      arabic: widget.api.locale == 'ar',
-    );
-    if (last == null || !mounted) return;
-    setState(() => notificationDates = DateTimeRange(start: first, end: last));
-    load();
+    final selected =
+        await showModalBottomSheet<({String preset, DateTimeRange? dates})>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          backgroundColor: Colors.transparent,
+          barrierColor: Colors.black.withValues(alpha: .32),
+          builder: (_) => _NotificationDateFilterSheet(
+            arabic: widget.api.locale == 'ar',
+            preset: notificationDatePreset,
+            dates: notificationDates,
+          ),
+        );
+    if (selected == null || !mounted) return;
+    setState(() {
+      notificationDatePreset = selected.preset;
+      notificationDates = selected.dates;
+      rows.clear();
+      next = null;
+    });
+    await load(force: true);
   }
 
   bool get report => keyName == 'reports' && selectedProject.isNotEmpty;
@@ -1168,23 +1350,47 @@ class _SectionPageState extends State<SectionPage> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.calendar_today_outlined, size: 15, color: Colors.black),
+                                const Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 15,
+                                  color: Colors.black,
+                                ),
                                 const SizedBox(width: 4),
-                                Text(t('التاريخ', 'Date'), style: const TextStyle(fontSize: 12, color: Colors.black87)),
-                                const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Colors.black),
+                                Text(
+                                  switch (notificationDatePreset) {
+                                    'today' => t('اليوم', 'Today'),
+                                    'week' => t('آخر أسبوع', 'Last 7 days'),
+                                    'month' => t('آخر شهر', 'Last 30 days'),
+                                    'custom' => t('مخصص', 'Custom'),
+                                    _ => t('التاريخ', 'Date'),
+                                  },
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black87,
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 16,
+                                  color: Colors.black,
+                                ),
                               ],
                             ),
                           ),
                         ),
                       ),
                     ),
-                    if (notificationDates != null)
+                    if (notificationDatePreset != 'all')
                       IconButton(
                         tooltip: t('مسح التاريخ', 'Clear dates'),
                         icon: const Icon(Icons.close),
                         onPressed: () {
-                          setState(() => notificationDates = null);
-                          load();
+                          setState(() {
+                            notificationDates = null;
+                            notificationDatePreset = 'all';
+                            rows.clear();
+                          });
+                          load(force: true);
                         },
                       ),
                   ],
