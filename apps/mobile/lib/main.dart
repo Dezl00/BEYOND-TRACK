@@ -632,6 +632,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           builders: {
             ...const PageTransitionsTheme().builders,
             TargetPlatform.android: const DirectionalPageMotion(),
+            TargetPlatform.iOS: const DirectionalPageMotion(),
           },
         ),
         dialogTheme: DialogThemeData(
