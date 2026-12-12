@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'track_widgets.dart';
-import 'section_labels.dart';
 
 Future<void> chooseProject(
   BuildContext context,
@@ -368,19 +367,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
                 foregroundColor: badgeInk,
               ),
               visualDensity: VisualDensity.compact,
-              onPressed: () async {
-                final result = await anchoredPanel<String>(
-                  anchor,
-                  _NotificationMenu(api: api),
-                  width: 312,
-                );
-                if (!anchor.mounted || result == null) return;
-                if (result == 'all') {
-                  notifications?.call();
-                } else {
-                  onRequest?.call(result);
-                }
-              },
+              onPressed: notifications,
               icon: const Icon(Icons.notifications_none_rounded, size: 23),
             ),
           );
@@ -536,124 +523,6 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
           ],
         ),
       ),
-    ),
-  );
-}
-
-class _NotificationMenu extends StatefulWidget {
-  const _NotificationMenu({required this.api});
-  final TrackApi api;
-  @override
-  State<_NotificationMenu> createState() => _NotificationMenuState();
-}
-
-class _NotificationMenuState extends State<_NotificationMenu> {
-  late Future<Map<String, dynamic>> page = fetch();
-  bool saving = false;
-  bool get ar => widget.api.locale == 'ar';
-  Future<Map<String, dynamic>> fetch() async {
-    try {
-      return await widget.api.page('/api/v1/pages/notifications', force: true);
-    } catch (e) {
-      if (mounted) TrackToast.error(context, e.toString());
-      rethrow;
-    }
-  }
-
-  Future<void> read([Map? item]) async {
-    if (saving) return;
-    setState(() => saving = true);
-    try {
-      if (item == null) {
-        await widget.api.call('/api/commands', {
-          'command': 'notification-read',
-          'data': {},
-        });
-      } else if (item['read_at'] == null) {
-        await widget.api.readNotifications([item['id'] as String]);
-      }
-      if (!mounted) return;
-      if (item != null) {
-        Navigator.pop(context, item['request_id']);
-      } else {
-        TrackToast.success(
-          context,
-          ar ? 'تم تحديد الإشعارات كمقروءة' : 'Notifications marked as read',
-        );
-        setState(() {
-          page = fetch();
-        });
-      }
-    } catch (e) {
-      if (mounted) TrackToast.error(context, e.toString());
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(maxHeight: 320),
-    child: ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.all(10),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                ar ? 'الإشعارات' : 'Notifications',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-            ),
-            TextButton(
-              onPressed: saving ? null : () => read(),
-              child: Text(ar ? 'قراءة الكل' : 'Mark all read'),
-            ),
-          ],
-        ),
-        FutureBuilder<Map<String, dynamic>>(
-          future: page,
-          builder: (ctx, state) {
-            if (state.hasError)
-              return TextButton(
-                onPressed: () => setState(() {
-                  page = fetch();
-                }),
-                child: Text(ar ? 'إعادة المحاولة' : 'Retry'),
-              );
-            if (!state.hasData) return const SkeletonCards(count: 2);
-            final items = state.requireData['items'] as List;
-            return Column(
-              children: [
-                if (items.isEmpty)
-                  Text(ar ? 'لا توجد إشعارات' : 'No notifications'),
-                for (final row in items.take(5))
-                  ListTile(
-                    dense: true,
-                    leading: Icon(
-                      row['read_at'] == null
-                          ? Icons.mark_email_unread_outlined
-                          : Icons.drafts_outlined,
-                      size: 17,
-                    ),
-                    title: Text(
-                      (ar
-                          ? notificationsArabic
-                          : notificationsEnglish)[row['type']],
-                    ),
-                    subtitle: Text(latinDigits(row['number'].toString())),
-                    onTap: saving ? null : () => read(row),
-                  ),
-              ],
-            );
-          },
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, 'all'),
-          child: Text(ar ? 'عرض كل الإشعارات' : 'View all notifications'),
-        ),
-      ],
     ),
   );
 }

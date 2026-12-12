@@ -251,12 +251,13 @@ export async function notifications(
   cursor?: string,
   q = "",
   locale: Locale = "ar",
+  dates: Pick<Query, "from" | "to"> = {},
 ) {
   const { m: ar } = language(locale);
   const c = decodeCursor(cursor);
   return page(
     await rows<RecordRow>(
-      sql`SELECT n.id,n.type,n.read_at,n.created_at,n.request_id,r.number FROM notifications n JOIN purchase_requests r ON r.id=n.request_id WHERE n.user_id=${a.id} AND ${requestScope(a)} AND (${q}='' OR r.number::text ILIKE ${"%" + q + "%"} OR CASE n.type WHEN 0 THEN ${ar.notificationTypes[0]} WHEN 1 THEN ${ar.notificationTypes[1]} ELSE ${ar.notificationTypes[2]} END ILIKE ${"%" + q + "%"}) ${c ? sql`AND(n.created_at,n.id)<(${c.at}::timestamptz,${c.id}::uuid)` : sql``} ORDER BY n.created_at DESC,n.id DESC LIMIT 26`,
+      sql`SELECT n.id,n.type,n.read_at,n.created_at,n.request_id,n.event_status,r.number FROM notifications n JOIN purchase_requests r ON r.id=n.request_id WHERE n.user_id=${a.id} AND ${requestScope(a)} AND ${dates.from ? sql`n.created_at >= (${dates.from}::date::timestamp AT TIME ZONE 'Asia/Riyadh')` : sql`true`} AND ${dates.to ? sql`n.created_at < ((${dates.to}::date+1)::timestamp AT TIME ZONE 'Asia/Riyadh')` : sql`true`} AND (${q}='' OR r.number::text ILIKE ${"%" + q + "%"} OR CASE WHEN n.type=1 AND n.event_status=8 THEN ${locale === "ar" ? "إلغاء طلب" : "Request cancelled"} WHEN n.type=1 AND n.event_status=13 THEN ${locale === "ar" ? "طلب معلق" : "Request on hold"} WHEN n.type=0 THEN ${ar.notificationTypes[0]} WHEN n.type=1 THEN ${ar.notificationTypes[1]} ELSE ${ar.notificationTypes[2]} END ILIKE ${"%" + q + "%"}) ${c ? sql`AND(n.created_at,n.id)<(${c.at}::timestamptz,${c.id}::uuid)` : sql``} ORDER BY n.created_at DESC,n.id DESC LIMIT 26`,
     ),
     true,
   );

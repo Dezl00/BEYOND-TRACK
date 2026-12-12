@@ -467,6 +467,7 @@ export const notifications = pgTable(
       .notNull()
       .references(() => users.id),
     eventId: uuid("event_id").notNull(),
+    eventStatus: smallint("event_status"),
     type: smallint("type").notNull(),
     requestId: uuid("request_id")
       .notNull()

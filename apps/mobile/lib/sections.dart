@@ -166,11 +166,17 @@ class _SectionPageState extends State<SectionPage> {
     'units',
     'audit',
   ].contains(keyName);
+  DateTimeRange? notificationDates;
+  bool notificationSearch = false;
   int? statusFilter;
   late List<int> statuses = departmentStatuses[widget.section] ?? [];
   final pendingActivation = <String, bool>{};
   bool get tabular => ['boq', 'materials'].contains(keyName);
   Map<String, String> get filters => {
+    if (notificationDates != null) ...{
+      'from': notificationDates!.start.toIso8601String().split('T').first,
+      'to': notificationDates!.end.toIso8601String().split('T').first,
+    },
     if (statusFilter != null) 'status': statusFilter.toString(),
     for (final e in selections.entries)
       if (e.value.isNotEmpty) e.key: e.value.map((r) => r['id']).join(','),
@@ -794,6 +800,31 @@ class _SectionPageState extends State<SectionPage> {
     );
   }
 
+  Widget notificationRow(Map row) {
+    final number = latinDigits(row['number'].toString());
+    final status = indexedLabel(widget.api.locale == 'ar' ? statusesArabic : statusesEnglish,
+        row['event_status'], '');
+    final title = switch ((row['type'], row['event_status'])) {
+      (1, 8) => t('إلغاء طلب', 'Request cancelled'),
+      (1, 13) => t('طلب معلق', 'Request on hold'),
+      _ => rowTitle(row),
+    };
+    final details = switch (row['type']) {
+      0 => t('تم إنشاء الطلب رقم ($number)', 'Request ($number) was created'),
+      1 when status.isNotEmpty => t('تم تغيير حالة الطلب رقم ($number) إلى ($status)', 'Request ($number) changed to $status'),
+      1 => t('تم تغيير حالة الطلب رقم ($number)', 'The status of request ($number) changed'),
+      _ => t('تأكيد استلام الطلب رقم ($number)', 'Receipt confirmed for request ($number)'),
+    };
+    return Column(children: [
+      ListTile(
+        title: Text(title, style: TextStyle(fontWeight: row['read_at'] == null ? FontWeight.bold : FontWeight.normal)),
+        subtitle: Text('$details\n${displayDate(context, row['created_at'], time: true)}'),
+        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+        onTap: () => select(row),
+      ),
+      const Divider(height: 1),
+    ]);
+  }
   String rowTitle(Map r) {
     if (keyName == 'audit')
       return indexedLabel(
@@ -997,7 +1028,7 @@ class _SectionPageState extends State<SectionPage> {
       api: widget.api,
       title: title,
       back: widget.back,
-      selectable: !directory,
+      selectable: !directory && keyName != 'notifications',
       trailing: canWrite(false)
           ? TextButton(
               style: TextButton.styleFrom(
@@ -1017,6 +1048,47 @@ class _SectionPageState extends State<SectionPage> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
           child: Column(
             children: [
+              if (keyName == 'notifications')
+                Row(children: [
+                  IconButton(
+                    tooltip: t('بحث', 'Search'),
+                    icon: const Icon(Icons.search),
+                    onPressed: () {
+                      setState(() => notificationSearch = !notificationSearch);
+                      if (!notificationSearch && query.isNotEmpty) {
+                        query = '';
+                        load();
+                      }
+                    },
+                  ),
+                  Flexible(child: TextButton.icon(
+                    icon: const Icon(Icons.date_range),
+                    label: Text(notificationDates == null
+                        ? t('فلترة بالتاريخ', 'Filter by date')
+                        : '${MaterialLocalizations.of(context).formatCompactDate(notificationDates!.start)} – ${MaterialLocalizations.of(context).formatCompactDate(notificationDates!.end)}'),
+                    onPressed: () async {
+                      final range = await showDateRangePicker(
+                        context: context,
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime.now(),
+                        initialDateRange: notificationDates,
+                      );
+                      if (range == null || !mounted) return;
+                      setState(() => notificationDates = range);
+                      load();
+                    },
+                  )),
+                  if (notificationDates != null)
+                    IconButton(
+                      tooltip: t('مسح التاريخ', 'Clear dates'),
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        setState(() => notificationDates = null);
+                        load();
+                      },
+                    ),
+                ]),
+              if (keyName != 'notifications' || notificationSearch)
               LiveSearch(
                 initialQuery: query,
                 label: t('بحث', 'Search'),
@@ -1165,7 +1237,9 @@ class _SectionPageState extends State<SectionPage> {
                   catalogTable()
                 else
                   for (final row in rows)
-                    directory
+                    keyName == 'notifications'
+                        ? notificationRow(row)
+                        : directory
                         ? directoryRow(row)
                         : ListTile(
                             title: Text(rowTitle(row)),
@@ -1336,11 +1410,15 @@ class _RequestDetailState extends State<RequestDetail> {
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(t('رجوع', 'Back')),
             ),
-            FilledButton(
-              onPressed: needsReason && reason.isEmpty
-                  ? null
-                  : () => Navigator.pop(ctx, true),
-              child: Text(t('تأكيد', 'Confirm')),
+            SizedBox(
+              width: 320,
+              child: SlideToSend(
+                label: target == 12 && label == t('إرسال', 'Submit')
+                    ? t('اسحب لإرسال الطلب', 'Slide to submit request')
+                    : t('اسحب للتأكيد: $label', 'Slide to confirm: $label'),
+                busy: needsReason && reason.isEmpty,
+                onSubmit: () async => Navigator.pop(ctx, true),
+              ),
             ),
           ],
         ),

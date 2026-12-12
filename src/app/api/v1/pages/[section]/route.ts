@@ -117,6 +117,7 @@ export async function GET(
             q.cursor,
             q.q,
             actor.locale === "en" ? "en" : "ar",
+            q,
           ),
         );
       case "appearance": {

@@ -9,65 +9,30 @@ import 'section_labels.dart';
 const trackBlue = Color(0xff0759ea);
 const trackGreen = Color(0xff198451);
 
-class GlassSwitch extends StatefulWidget {
+class GlassSwitch extends StatelessWidget {
   const GlassSwitch({super.key, required this.value, required this.onChanged});
   final bool value;
   final ValueChanged<bool>? onChanged;
 
   @override
-  State<GlassSwitch> createState() => _GlassSwitchState();
-}
-
-class _GlassSwitchState extends State<GlassSwitch> {
-  MethodChannel? channel;
-
-  @override
-  void didUpdateWidget(GlassSwitch oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value || oldWidget.onChanged != widget.onChanged) {
-      channel?.invokeMethod('update', {'value': widget.value, 'enabled': widget.onChanged != null, 'dark': Theme.of(context).brightness == Brightness.dark});
+  Widget build(BuildContext context) {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return SizedBox(
+        width: 60,
+        height: 38,
+        child: Center(
+          child: CupertinoSwitch(value: value, onChanged: onChanged),
+        ),
+      );
     }
+    return Switch(
+      value: value,
+      activeTrackColor: const Color(0xff00c94f),
+      onChanged: onChanged,
+    );
   }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    channel?.invokeMethod('update', {'dark': Theme.of(context).brightness == Brightness.dark});
-  }
-
-  @override
-  void dispose() {
-    channel?.setMethodCallHandler(null);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    toggled: widget.value,
-    enabled: widget.onChanged != null,
-    child: defaultTargetPlatform == TargetPlatform.iOS
-        ? SizedBox(
-            width: 60,
-            height: 38,
-            child: UiKitView(
-              viewType: 'NativeGlassSwitch',
-              creationParams: {'value': widget.value, 'enabled': widget.onChanged != null, 'dark': Theme.of(context).brightness == Brightness.dark},
-              creationParamsCodec: const StandardMessageCodec(),
-              onPlatformViewCreated: (id) {
-                channel = MethodChannel('NativeGlassControl_$id');
-                channel!.setMethodCallHandler((call) async {
-                  if (call.method == 'changed') widget.onChanged?.call(call.arguments == true);
-                });
-              },
-            ),
-          )
-        : Switch(
-            value: widget.value,
-            activeTrackColor: const Color(0xff00c94f),
-            onChanged: widget.onChanged,
-          ),
-  );
 }
+
 class GlassSwitchListTile extends StatelessWidget {
   const GlassSwitchListTile({super.key, required this.title, required this.value, required this.onChanged});
   final Widget title;
@@ -262,7 +227,7 @@ class TrackToast {
     entry = OverlayEntry(
       builder: (_) => themes.wrap(
         _TrackToastBanner(
-          key: UniqueKey(),
+          key: ObjectKey(entry),
           message: message,
           tone: tone,
           actionLabel: actionLabel,

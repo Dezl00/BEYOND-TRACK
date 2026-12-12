@@ -307,11 +307,23 @@ class _OverviewState extends State<Overview> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
+                              if (canCreate && widget.queue != null) ...[
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom: MediaQuery.paddingOf(context).bottom,
+                                  ),
+                                  child: GlassHeaderButton(
+                                    symbol: 'plus',
+                                    semanticLabel: widget.arabic ? 'طلب جديد' : 'New request',
+                                    onPressed: createRequest,
+                                    width: 49,
+                                    height: 49,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                              ],
                               Expanded(
                                 child: NativeGlassNavBar(
-                                  actionButton: canCreate && widget.queue != null
-                                      ? TabBarActionButton(symbol: 'plus', onTap: createRequest)
-                                      : null,
                                   tabs: [
                                     for (final key in tabs)
                                       NativeGlassNavBarItem(
@@ -331,10 +343,6 @@ class _OverviewState extends State<Overview> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.center,
                                     children: [
-                                      if (canCreate && widget.queue != null) ...[
-                                        GlassHeaderButton(symbol: 'plus', onPressed: createRequest, width: 49, height: 49),
-                                        const SizedBox(width: 5),
-                                      ],
                                       Expanded(
                                         child: ClipRRect(
                                           borderRadius: BorderRadius.circular(

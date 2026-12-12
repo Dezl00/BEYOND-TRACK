@@ -291,9 +291,18 @@ class _RequestOperationState extends State<RequestOperation> {
             top: false,
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: FilledButton(
-                onPressed: busy ? null : save,
-                child: Text(t('إرسال', 'Send')),
+              child: SlideToSend(
+                busy: busy,
+                onSubmit: save,
+                label: switch (action) {
+                  'technicalReview' => t('اسحب لإرسال المراجعة', 'Slide to send review'),
+                  'receive' => t('اسحب لتأكيد الاستلام', 'Slide to confirm receipt'),
+                  'payment' => t('اسحب لتأكيد الدفع', 'Slide to confirm payment'),
+                  'invoice' => t('اسحب لإرسال الفاتورة', 'Slide to send invoice'),
+                  'overage' => t('اسحب لاعتماد التجاوز', 'Slide to approve overage'),
+                  'edit' => t('اسحب لحفظ التعديلات', 'Slide to save changes'),
+                  _ => t('اسحب للتأكيد', 'Slide to confirm'),
+                },
               ),
             ),
           ),
@@ -471,7 +480,7 @@ class _RequestOperationState extends State<RequestOperation> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: SlideToSend(
-          label: t('اسحب للإرسال', 'Slide to send'),
+          label: t('اسحب لإرسال عرض السعر', 'Slide to send quotation'),
           busy: busy,
           onSubmit: save,
         ),

@@ -302,6 +302,7 @@ class _RequestFormState extends State<RequestForm> {
           trailing: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Center(
+              widthFactor: 1,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: MediaQuery.sizeOf(context).width * .42,

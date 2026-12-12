@@ -582,9 +582,36 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         GlobalCupertinoLocalizations.delegate,
       ],
       themeAnimationDuration: Duration.zero,
-      builder: (_, child) => Directionality(
+      builder: (context, child) => Directionality(
         textDirection: locale == 'ar' ? TextDirection.rtl : TextDirection.ltr,
-        child: ThemeReveal(key: reveal, child: child!),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom > 0 ? 44 : 0,
+              ),
+              child: ThemeReveal(key: reveal, child: child!),
+            ),
+            if (MediaQuery.viewInsetsOf(context).bottom > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+                height: 44,
+                child: Material(
+                  color: scheme.surface,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      onPressed: () => FocusManager.instance.primaryFocus?.unfocus(),
+                      child: Text(locale == 'ar' ? 'تم' : 'Done'),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
       theme: ThemeData(
         colorScheme: scheme.copyWith(shadow: Colors.transparent),

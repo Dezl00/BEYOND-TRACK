@@ -179,11 +179,18 @@ class _SlideToSendState extends State<SlideToSend>
                 AnimatedOpacity(
                   duration: const Duration(milliseconds: 180),
                   opacity: (1 - progress * 1.4).clamp(0.0, 1.0),
-                  child: Text(
-                    widget.label,
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontWeight: FontWeight.w600,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 68),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        style: const TextStyle(
+                          color: Colors.black,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ),
                 ),
