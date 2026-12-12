@@ -34,6 +34,7 @@ class _OverviewState extends State<Overview> {
   int generation = 0;
   Map<String, dynamic>? dashboard;
   String issue = '';
+  int unreadCount = 0;
   String get project => widget.api.project.value.id;
   Set<String> get navigation => (widget.profile['navigation'] as List)
       .map((n) => n['key'] as String)
@@ -65,6 +66,7 @@ class _OverviewState extends State<Overview> {
     widget.api.changes.addListener(refreshHome);
     widget.queue?.addListener(queueChanged);
     refreshHome();
+    refreshUnread();
     warmRequests();
   }
 
@@ -159,6 +161,18 @@ class _OverviewState extends State<Overview> {
 
   void refreshHome() {
     unawaited(loadHome());
+    unawaited(refreshUnread());
+  }
+
+  Future<void> refreshUnread() async {
+    if (!navigation.contains('notifications')) return;
+    try {
+      final result = await widget.api.call('/api/live');
+      if (mounted)
+        setState(() => unreadCount = (result['unread'] as num?)?.toInt() ?? 0);
+    } catch (_) {
+      /* Keep the last known count while offline. */
+    }
   }
 
   Future<void> loadHome({bool force = false}) async {
@@ -224,6 +238,7 @@ class _OverviewState extends State<Overview> {
         ),
       ),
     );
+    if (key == 'notifications') refreshUnread();
   }
 
   Future<void> createRequest() async {
@@ -287,6 +302,7 @@ class _OverviewState extends State<Overview> {
                 notifications: navigation.contains('notifications')
                     ? () => open('notifications')
                     : null,
+                unreadCount: unreadCount,
               ),
         extendBody: ios,
         bottomNavigationBar: KeyedSubtree(
@@ -308,17 +324,14 @@ class _OverviewState extends State<Overview> {
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               if (canCreate && widget.queue != null) ...[
-                                Padding(
-                                  padding: EdgeInsets.only(
-                                    bottom: MediaQuery.paddingOf(context).bottom,
-                                  ),
-                                  child: GlassHeaderButton(
-                                    symbol: 'plus',
-                                    semanticLabel: widget.arabic ? 'طلب جديد' : 'New request',
-                                    onPressed: createRequest,
-                                    width: 49,
-                                    height: 49,
-                                  ),
+                                GlassHeaderButton(
+                                  symbol: 'plus',
+                                  semanticLabel: widget.arabic
+                                      ? 'طلب جديد'
+                                      : 'New request',
+                                  onPressed: createRequest,
+                                  width: 49,
+                                  height: 49,
                                 ),
                                 const SizedBox(width: 5),
                               ],
@@ -337,7 +350,7 @@ class _OverviewState extends State<Overview> {
                                   tintColor:
                                       Theme.of(context).brightness ==
                                           Brightness.dark
-                                      ? const Color(0xffb5d6ff)
+                                      ? blue
                                       : blue,
                                   fallback: Row(
                                     crossAxisAlignment:

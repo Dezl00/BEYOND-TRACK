@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 export 'mobile_surfaces.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -16,25 +17,43 @@ class GlassSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      return SizedBox(
-        width: 60,
-        height: 38,
-        child: Center(
-          child: CupertinoSwitch(value: value, onChanged: onChanged),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(28),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            color: (dark ? Colors.white : Colors.black).withValues(alpha: .08),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: dark ? .25 : .65),
+            ),
+          ),
+          child: defaultTargetPlatform == TargetPlatform.iOS
+              ? CupertinoSwitch(
+                  value: value,
+                  onChanged: onChanged,
+                  activeTrackColor: trackBlue,
+                )
+              : Switch(
+                  value: value,
+                  onChanged: onChanged,
+                  activeTrackColor: trackBlue,
+                ),
         ),
-      );
-    }
-    return Switch(
-      value: value,
-      activeTrackColor: const Color(0xff00c94f),
-      onChanged: onChanged,
+      ),
     );
   }
 }
 
 class GlassSwitchListTile extends StatelessWidget {
-  const GlassSwitchListTile({super.key, required this.title, required this.value, required this.onChanged});
+  const GlassSwitchListTile({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.onChanged,
+  });
   final Widget title;
   final bool value;
   final ValueChanged<bool>? onChanged;
@@ -122,8 +141,16 @@ class _GlassHeaderButtonState extends State<GlassHeaderButton> {
                 foregroundColor: Colors.white,
               ),
               child: widget.title == null
-                  ? Icon(widget.symbol == 'plus' ? Icons.add_rounded : Icons.notifications_none_rounded)
-                  : Text(widget.title!, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ? Icon(
+                      widget.symbol == 'plus'
+                          ? Icons.add_rounded
+                          : Icons.notifications_none_rounded,
+                    )
+                  : Text(
+                      widget.title!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
             ),
     ),
   );
@@ -1014,14 +1041,6 @@ Future<DateTime?> selectWheelDate(
       : initialDate.isAfter(lastDate)
       ? lastDate
       : initialDate;
-  if (Theme.of(context).platform != TargetPlatform.iOS) {
-    return showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: firstDate,
-      lastDate: lastDate,
-    );
-  }
   return showModalBottomSheet<DateTime>(
     context: context,
     isScrollControlled: true,
@@ -1177,7 +1196,9 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
       child: Material(
         color: trackSurface(context),
         child: SizedBox(
-          height: (390 + MediaQuery.paddingOf(context).bottom).clamp(0.0, MediaQuery.sizeOf(context).height * .70).toDouble(),
+          height: (390 + MediaQuery.paddingOf(context).bottom)
+              .clamp(0.0, MediaQuery.sizeOf(context).height * .70)
+              .toDouble(),
           child: Column(
             children: [
               const SizedBox(height: 10),

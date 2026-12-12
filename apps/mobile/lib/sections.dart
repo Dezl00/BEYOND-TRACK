@@ -167,7 +167,7 @@ class _SectionPageState extends State<SectionPage> {
     'audit',
   ].contains(keyName);
   DateTimeRange? notificationDates;
-  bool notificationSearch = false;
+  bool markingAllRead = false;
   int? statusFilter;
   late List<int> statuses = departmentStatuses[widget.section] ?? [];
   final pendingActivation = <String, bool>{};
@@ -191,6 +191,52 @@ class _SectionPageState extends State<SectionPage> {
   String get keyName => widget.section;
   String get title =>
       (widget.api.locale == 'ar' ? sectionArabic : sectionEnglish)[keyName]!;
+  Future<void> markAllRead() async {
+    final unread = rows.where((row) => row['read_at'] == null).toList();
+    if (markingAllRead) return;
+    setState(() => markingAllRead = true);
+    try {
+      await widget.api.call('/api/commands', {
+        'command': 'notification-read',
+        'data': <String, dynamic>{},
+      });
+      if (!mounted) return;
+      setState(() {
+        for (final row in unread) {
+          row['read_at'] = DateTime.now().toUtc().toIso8601String();
+        }
+      });
+      await load(force: true);
+    } catch (error) {
+      if (mounted) TrackToast.error(context, error.toString());
+    } finally {
+      if (mounted) setState(() => markingAllRead = false);
+    }
+  }
+
+  Future<void> chooseNotificationDates() async {
+    final today = DateTime.now();
+    final first = await selectWheelDate(
+      context,
+      initialDate:
+          notificationDates?.start ?? today.subtract(const Duration(days: 6)),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2200),
+      arabic: widget.api.locale == 'ar',
+    );
+    if (first == null || !mounted) return;
+    final last = await selectWheelDate(
+      context,
+      initialDate: notificationDates?.end ?? today,
+      firstDate: first,
+      lastDate: DateTime(2200),
+      arabic: widget.api.locale == 'ar',
+    );
+    if (last == null || !mounted) return;
+    setState(() => notificationDates = DateTimeRange(start: first, end: last));
+    load();
+  }
+
   bool get report => keyName == 'reports' && selectedProject.isNotEmpty;
   @override
   void initState() {
@@ -334,17 +380,26 @@ class _SectionPageState extends State<SectionPage> {
           profile: widget.profile,
           row: row,
           modal: true,
-          allowEdit: canWrite(true) && row['is_owner'] != true && row['owner_role'] != true,
-          onDelete: canDeleteRow(row) ? () async {
-            await remove(row);
-            if (mounted && !rows.any((item) => item['id'] == row['id'])) Navigator.pop(context);
-          } : null,
+          allowEdit:
+              canWrite(true) &&
+              row['is_owner'] != true &&
+              row['owner_role'] != true,
+          onDelete: canDeleteRow(row)
+              ? () async {
+                  await remove(row);
+                  if (mounted && !rows.any((item) => item['id'] == row['id']))
+                    Navigator.pop(context);
+                }
+              : null,
         ),
         height: .70,
       );
       if (saved != null && mounted) {
         if (keyName == 'projects' && widget.api.project.value.id == row['id']) {
-          widget.api.project.value = (id: row['id'], name: saved['name'] ?? row['name']);
+          widget.api.project.value = (
+            id: row['id'],
+            name: saved['name'] ?? row['name'],
+          );
         }
         await load(force: true);
       }
@@ -623,9 +678,9 @@ class _SectionPageState extends State<SectionPage> {
       modal: false,
     );
     final saved = await Navigator.push<dynamic>(
-            context,
-            MaterialPageRoute(builder: (_) => editor),
-          );
+      context,
+      MaterialPageRoute(builder: (_) => editor),
+    );
     if (mounted && (saved == true || saved is Map)) {
       if (keyName == 'projects' &&
           row?['id'] == selectedProject &&
@@ -802,8 +857,11 @@ class _SectionPageState extends State<SectionPage> {
 
   Widget notificationRow(Map row) {
     final number = latinDigits(row['number'].toString());
-    final status = indexedLabel(widget.api.locale == 'ar' ? statusesArabic : statusesEnglish,
-        row['event_status'], '');
+    final status = indexedLabel(
+      widget.api.locale == 'ar' ? statusesArabic : statusesEnglish,
+      row['event_status'],
+      '',
+    );
     final title = switch ((row['type'], row['event_status'])) {
       (1, 8) => t('إلغاء طلب', 'Request cancelled'),
       (1, 13) => t('طلب معلق', 'Request on hold'),
@@ -811,20 +869,41 @@ class _SectionPageState extends State<SectionPage> {
     };
     final details = switch (row['type']) {
       0 => t('تم إنشاء الطلب رقم ($number)', 'Request ($number) was created'),
-      1 when status.isNotEmpty => t('تم تغيير حالة الطلب رقم ($number) إلى ($status)', 'Request ($number) changed to $status'),
-      1 => t('تم تغيير حالة الطلب رقم ($number)', 'The status of request ($number) changed'),
-      _ => t('تأكيد استلام الطلب رقم ($number)', 'Receipt confirmed for request ($number)'),
-    };
-    return Column(children: [
-      ListTile(
-        title: Text(title, style: TextStyle(fontWeight: row['read_at'] == null ? FontWeight.bold : FontWeight.normal)),
-        subtitle: Text('$details\n${displayDate(context, row['created_at'], time: true)}'),
-        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-        onTap: () => select(row),
+      1 when status.isNotEmpty => t(
+        'تم تغيير حالة الطلب رقم ($number) إلى ($status)',
+        'Request ($number) changed to $status',
       ),
-      const Divider(height: 1),
-    ]);
+      1 => t(
+        'تم تغيير حالة الطلب رقم ($number)',
+        'The status of request ($number) changed',
+      ),
+      _ => t(
+        'تأكيد استلام الطلب رقم ($number)',
+        'Receipt confirmed for request ($number)',
+      ),
+    };
+    return Column(
+      children: [
+        ListTile(
+          title: Text(
+            title,
+            style: TextStyle(
+              fontWeight: row['read_at'] == null
+                  ? FontWeight.bold
+                  : FontWeight.normal,
+            ),
+          ),
+          subtitle: Text(
+            '$details\n${displayDate(context, row['created_at'], time: true)}',
+          ),
+          trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+          onTap: () => select(row),
+        ),
+        const Divider(height: 1),
+      ],
+    );
   }
+
   String rowTitle(Map r) {
     if (keyName == 'audit')
       return indexedLabel(
@@ -945,20 +1024,25 @@ class _SectionPageState extends State<SectionPage> {
               ),
             ),
             onPressed: () => chooseFilter(key, label, resource, level: level),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.tune_outlined, size: 15),
-              const SizedBox(width: 4),
-              Flexible(child: Text(
-              label +
-                  (selections[key]?.isNotEmpty == true
-                      ? ' · ' + selections[key]!.length.toString()
-                      : ''),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12),
-              )),
-              const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
-            ]),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.tune_outlined, size: 15),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    label +
+                        (selections[key]?.isNotEmpty == true
+                            ? ' · ' + selections[key]!.length.toString()
+                            : ''),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
+              ],
+            ),
           ),
         ),
       );
@@ -1029,7 +1113,16 @@ class _SectionPageState extends State<SectionPage> {
       title: title,
       back: widget.back,
       selectable: !directory && keyName != 'notifications',
-      trailing: canWrite(false)
+      trailing: keyName == 'notifications'
+          ? TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: headerBadge,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: markingAllRead ? null : markAllRead,
+              child: Text(t('قراءة الكل', 'Read all')),
+            )
+          : canWrite(false)
           ? TextButton(
               style: TextButton.styleFrom(
                 backgroundColor: headerBadge,
@@ -1049,54 +1142,62 @@ class _SectionPageState extends State<SectionPage> {
           child: Column(
             children: [
               if (keyName == 'notifications')
-                Row(children: [
-                  IconButton(
-                    tooltip: t('بحث', 'Search'),
-                    icon: const Icon(Icons.search),
-                    onPressed: () {
-                      setState(() => notificationSearch = !notificationSearch);
-                      if (!notificationSearch && query.isNotEmpty) {
-                        query = '';
-                        load();
-                      }
-                    },
-                  ),
-                  Flexible(child: TextButton.icon(
-                    icon: const Icon(Icons.date_range),
-                    label: Text(notificationDates == null
-                        ? t('فلترة بالتاريخ', 'Filter by date')
-                        : '${MaterialLocalizations.of(context).formatCompactDate(notificationDates!.start)} – ${MaterialLocalizations.of(context).formatCompactDate(notificationDates!.end)}'),
-                    onPressed: () async {
-                      final range = await showDateRangePicker(
-                        context: context,
-                        firstDate: DateTime(2000),
-                        lastDate: DateTime.now(),
-                        initialDateRange: notificationDates,
-                      );
-                      if (range == null || !mounted) return;
-                      setState(() => notificationDates = range);
-                      load();
-                    },
-                  )),
-                  if (notificationDates != null)
-                    IconButton(
-                      tooltip: t('مسح التاريخ', 'Clear dates'),
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        setState(() => notificationDates = null);
-                        load();
-                      },
+                Row(
+                  children: [
+                    Expanded(
+                      child: LiveSearch(
+                        initialQuery: query,
+                        label: t('بحث', 'Search'),
+                        changed: (value) {
+                          query = value;
+                          load();
+                        },
+                      ),
                     ),
-                ]),
-              if (keyName != 'notifications' || notificationSearch)
-              LiveSearch(
-                initialQuery: query,
-                label: t('بحث', 'Search'),
-                changed: (v) {
-                  query = v;
-                  load();
-                },
-              ),
+                    const SizedBox(width: 8),
+                    Material(
+                      color: const Color(0xffeeeeee),
+                      borderRadius: BorderRadius.circular(8),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: chooseNotificationDates,
+                        child: SizedBox(
+                          height: 40,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 9),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.calendar_today_outlined, size: 15, color: Colors.black),
+                                const SizedBox(width: 4),
+                                Text(t('التاريخ', 'Date'), style: const TextStyle(fontSize: 12, color: Colors.black87)),
+                                const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Colors.black),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (notificationDates != null)
+                      IconButton(
+                        tooltip: t('مسح التاريخ', 'Clear dates'),
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          setState(() => notificationDates = null);
+                          load();
+                        },
+                      ),
+                  ],
+                ),
+              if (keyName != 'notifications')
+                LiveSearch(
+                  initialQuery: query,
+                  label: t('بحث', 'Search'),
+                  changed: (v) {
+                    query = v;
+                    load();
+                  },
+                ),
               if (keyName == 'users')
                 Row(
                   children: [
@@ -1165,7 +1266,14 @@ class _SectionPageState extends State<SectionPage> {
                     if (canExport)
                       IconButton.filledTonal(
                         tooltip: t('تصدير', 'Export'),
-                        style: IconButton.styleFrom(backgroundColor: const Color(0xffeeeeee), foregroundColor: Colors.black, minimumSize: const Size(40, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                        style: IconButton.styleFrom(
+                          backgroundColor: const Color(0xffeeeeee),
+                          foregroundColor: Colors.black,
+                          minimumSize: const Size(40, 40),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
                         icon: const Icon(Icons.ios_share_outlined, size: 19),
                         onPressed: () => saveDownload(
                           context,

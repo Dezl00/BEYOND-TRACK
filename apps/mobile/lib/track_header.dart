@@ -334,6 +334,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
     this.home = false,
     this.account,
     this.notifications,
+    this.unreadCount = 0,
     this.onRequest,
     this.back,
     this.afterChange,
@@ -350,6 +351,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
   final bool home, primary, selectable;
   final Widget? homeSummary;
   final VoidCallback? back, afterChange, account, notifications;
+  final int unreadCount;
   @override
   Size get preferredSize =>
       Size.fromHeight(72 + (homeSummary == null ? 0 : 252));
@@ -368,7 +370,12 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
               ),
               visualDensity: VisualDensity.compact,
               onPressed: notifications,
-              icon: const Icon(Icons.notifications_none_rounded, size: 23),
+              icon: Badge(
+                isLabelVisible: unreadCount > 0,
+                label: Text(unreadCount > 99 ? '99+' : '$unreadCount'),
+                backgroundColor: const Color(0xffe53935),
+                child: const Icon(Icons.notifications_none_rounded, size: 23),
+              ),
             ),
           );
 

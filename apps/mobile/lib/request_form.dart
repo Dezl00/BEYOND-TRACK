@@ -328,11 +328,8 @@ class _RequestFormState extends State<RequestForm> {
         ),
         body: GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onHorizontalDragStart: (details) {
-            final width = MediaQuery.sizeOf(context).width;
-            edgeSwipe = widget.arabic
-                ? details.localPosition.dx >= width - 32
-                : details.localPosition.dx <= 32;
+          onHorizontalDragStart: (_) {
+            edgeSwipe = true;
             backSwipe = 0;
           },
           onHorizontalDragUpdate: (details) {
@@ -346,154 +343,160 @@ class _RequestFormState extends State<RequestForm> {
             backSwipe = 0;
           },
           child: !ready
-            ? Center(
-                child: restoreFailed
-                    ? TextButton(
-                        onPressed: restore,
-                        child: Text(t('إعادة المحاولة', 'Retry')),
-                      )
-                    : const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: SkeletonCards(),
+              ? Center(
+                  child: restoreFailed
+                      ? TextButton(
+                          onPressed: restore,
+                          child: Text(t('إعادة المحاولة', 'Retry')),
+                        )
+                      : const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: SkeletonCards(),
+                        ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: [
+                    if (restored)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          t(
+                            'متابعة المسودة المحفوظة',
+                            'Continuing saved draft',
+                          ),
+                          style: TextStyle(color: scheme.onSurfaceVariant),
+                        ),
                       ),
-              )
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                children: [
-                  if (restored)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Text(
-                        t('متابعة المسودة المحفوظة', 'Continuing saved draft'),
-                        style: TextStyle(color: scheme.onSurfaceVariant),
+                    Text(
+                      t('تفاصيل الطلب', 'Request details'),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    panel(
+                      Column(
+                        children: [
+                          TextField(
+                            controller: scope,
+                            minLines: 2,
+                            maxLines: 4,
+                            maxLength: 2000,
+                            decoration: InputDecoration(
+                              labelText: t('نطاق الاستخدام', 'Usage scope'),
+                              counterText: '',
+                            ),
+                          ),
+                          DateField(
+                            label: t(
+                              'تاريخ التوريد المطلوب',
+                              'Requested delivery',
+                            ),
+                            value: requiredBy,
+                            changed: (v) => setState(() => requiredBy = v),
+                          ),
+                        ],
                       ),
                     ),
-                  Text(
-                    t('تفاصيل الطلب', 'Request details'),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  panel(
-                    Column(
+                    const SizedBox(height: 18),
+                    Row(
                       children: [
-                        TextField(
-                          controller: scope,
-                          minLines: 2,
-                          maxLines: 4,
-                          maxLength: 2000,
-                          decoration: InputDecoration(
-                            labelText: t('نطاق الاستخدام', 'Usage scope'),
-                            counterText: '',
+                        Expanded(
+                          child: Text(
+                            t('المواد المطلوبة', 'Requested materials'),
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
                         ),
-                        DateField(
-                          label: t(
-                            'تاريخ التوريد المطلوب',
-                            'Requested delivery',
-                          ),
-                          value: requiredBy,
-                          changed: (v) => setState(() => requiredBy = v),
+                        TextButton.icon(
+                          onPressed: addMaterial,
+                          icon: const Icon(Icons.add),
+                          label: Text(t('إضافة مادة', 'Add material')),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          t('المواد المطلوبة', 'Requested materials'),
-                          style: Theme.of(context).textTheme.titleMedium,
+                    if (lines.isEmpty)
+                      panel(
+                        InkWell(
+                          onTap: addMaterial,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 18),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.inventory_2_outlined,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  t(
+                                    'اختر مادة من المشروع',
+                                    'Choose a project material',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                      TextButton.icon(
-                        onPressed: addMaterial,
-                        icon: const Icon(Icons.add),
-                        label: Text(t('إضافة مادة', 'Add material')),
-                      ),
-                    ],
-                  ),
-                  if (lines.isEmpty)
-                    panel(
-                      InkWell(
-                        onTap: addMaterial,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 18),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                    for (final l in lines.values)
+                      Padding(
+                        key: ValueKey(l['id']),
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: panel(
+                          Column(
                             children: [
-                              Icon(
-                                Icons.inventory_2_outlined,
-                                color: scheme.onSurfaceVariant,
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      l['name']!,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  _Quantity(
+                                    value: l['quantity']!,
+                                    changed: (v) => l['quantity'] = v,
+                                    arabic: widget.arabic,
+                                  ),
+                                  IconButton(
+                                    tooltip: t(
+                                      'إزالة المادة',
+                                      'Remove material',
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () =>
+                                        setState(() => lines.remove(l['id'])),
+                                    icon: const Icon(Icons.close, size: 17),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 10),
-                              Text(
-                                t(
-                                  'اختر مادة من المشروع',
-                                  'Choose a project material',
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                initialValue: l['notes'],
+                                maxLength: 1000,
+                                maxLines: 2,
+                                minLines: 1,
+                                onChanged: (v) => l['notes'] = v,
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  counterText: '',
+                                  labelText: t(
+                                    'ملاحظات المادة',
+                                    'Material notes',
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
                       ),
-                    ),
-                  for (final l in lines.values)
-                    Padding(
-                      key: ValueKey(l['id']),
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: panel(
-                        Column(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    l['name']!,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                _Quantity(
-                                  value: l['quantity']!,
-                                  changed: (v) => l['quantity'] = v,
-                                  arabic: widget.arabic,
-                                ),
-                                IconButton(
-                                  tooltip: t('إزالة المادة', 'Remove material'),
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () =>
-                                      setState(() => lines.remove(l['id'])),
-                                  icon: const Icon(Icons.close, size: 17),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            TextFormField(
-                              initialValue: l['notes'],
-                              maxLength: 1000,
-                              maxLines: 2,
-                              minLines: 1,
-                              onChanged: (v) => l['notes'] = v,
-                              decoration: InputDecoration(
-                                isDense: true,
-                                counterText: '',
-                                labelText: t(
-                                  'ملاحظات المادة',
-                                  'Material notes',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+                  ],
+                ),
         ),
         bottomNavigationBar: Material(
           color: trackSurface(context),

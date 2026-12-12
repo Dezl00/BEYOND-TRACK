@@ -30,48 +30,50 @@ class _OpeningScreen extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onRetry,
       child: LayoutBuilder(
-      builder: (context, bounds) => Stack(
-        children: [
-          Positioned.fill(
-            child: SafeArea(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 36),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Welcome to',
-                        textDirection: TextDirection.ltr,
-                        style: TextStyle(
-                          color: Color(0xff353535),
-                          fontSize: 20,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 1.1,
+        builder: (context, bounds) => Stack(
+          children: [
+            Positioned.fill(
+              child: SafeArea(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 36),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Welcome to',
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                            color: Color(0xff353535),
+                            fontSize: 20,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 1.1,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 22),
-                      SvgPicture.asset(
-                        'assets/brand/logo.svg',
-                        width: (bounds.maxWidth * .76).clamp(220.0, 330.0).toDouble(),
-                      ),
-                    ],
+                        const SizedBox(height: 22),
+                        SvgPicture.asset(
+                          'assets/brand/logo.svg',
+                          width: (bounds.maxWidth * .76)
+                              .clamp(220.0, 330.0)
+                              .toDouble(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: bounds.maxHeight * .24,
-            child: const IgnorePointer(
-              child: CustomPaint(painter: _OpeningWaves()),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: bounds.maxHeight * .24,
+              child: const IgnorePointer(
+                child: CustomPaint(painter: _OpeningWaves()),
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     ),
   );
@@ -86,7 +88,14 @@ class _OpeningWaves extends CustomPainter {
     void wave(double start, double crest, Color color) {
       final path = Path()
         ..moveTo(0, h * start)
-        ..cubicTo(w * .28, h * (start - crest), w * .54, h * (start + crest), w, h * (start - crest * .45))
+        ..cubicTo(
+          w * .28,
+          h * (start - crest),
+          w * .54,
+          h * (start + crest),
+          w,
+          h * (start - crest * .45),
+        )
         ..lineTo(w, h)
         ..lineTo(0, h)
         ..close();
@@ -103,12 +112,14 @@ class _OpeningWaves extends CustomPainter {
 }
 
 ColorScheme trackColors(bool dark) {
-  final day = ColorScheme.fromSeed(seedColor: Colors.black).copyWith(primary: Colors.black, onPrimary: Colors.white);
+  final day = ColorScheme.fromSeed(
+    seedColor: Colors.black,
+  ).copyWith(primary: Colors.black, onPrimary: Colors.white);
   return dark
       ? day.copyWith(
           brightness: Brightness.dark,
-          primary: Colors.white,
-          onPrimary: Colors.black,
+          primary: trackBlue,
+          onPrimary: Colors.white,
           surface: Colors.black,
           onSurface: Colors.white,
           surfaceContainerLowest: Colors.black,
@@ -604,7 +615,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                   child: Align(
                     alignment: AlignmentDirectional.centerEnd,
                     child: TextButton(
-                      onPressed: () => FocusManager.instance.primaryFocus?.unfocus(),
+                      onPressed: () =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
                       child: Text(locale == 'ar' ? 'تم' : 'Done'),
                     ),
                   ),
@@ -644,11 +656,22 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             side: BorderSide.none,
           ),
         ),
-        checkboxTheme: CheckboxThemeData(fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? (dark ? Colors.white : Colors.black) : null), checkColor: WidgetStatePropertyAll(dark ? Colors.black : Colors.white)),
-        radioTheme: RadioThemeData(fillColor: WidgetStatePropertyAll(dark ? Colors.white : Colors.black)),
+        checkboxTheme: CheckboxThemeData(
+          fillColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.selected)
+                ? (dark ? Colors.white : Colors.black)
+                : null,
+          ),
+          checkColor: WidgetStatePropertyAll(
+            dark ? Colors.black : Colors.white,
+          ),
+        ),
+        radioTheme: RadioThemeData(
+          fillColor: WidgetStatePropertyAll(dark ? Colors.white : Colors.black),
+        ),
         switchTheme: SwitchThemeData(
           trackColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? (dark ? Colors.white : Colors.black) : null,
+            (s) => s.contains(WidgetState.selected) ? trackBlue : null,
           ),
           thumbColor: WidgetStateProperty.resolveWith(
             (s) => s.contains(WidgetState.selected) ? Colors.white : null,
@@ -656,7 +679,9 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         ),
         segmentedButtonTheme: SegmentedButtonThemeData(
           style: ButtonStyle(
-            shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
             foregroundColor: WidgetStateProperty.resolveWith(
               (s) => s.contains(WidgetState.selected)
                   ? (dark ? Colors.black : Colors.white)
@@ -1106,41 +1131,47 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 builder: (ctx, update) {
                   final ar = Localizations.localeOf(ctx).languageCode == 'ar';
                   final night = Theme.of(ctx).brightness == Brightness.dark;
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ListTile(
-                        title: Text(ar ? 'اللغة' : 'Language'),
-                        trailing: preferenceToggle(
-                          ar,
-                          Icons.translate,
-                          Icons.language,
-                          'العربية',
-                          'English',
-                          (v) async {
-                            await preferences(language: v ? 'ar' : 'en');
-                            if (ctx.mounted) update(() {});
-                          },
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      bottom: MediaQuery.paddingOf(ctx).bottom + 48,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          title: Text(ar ? 'اللغة' : 'Language'),
+                          trailing: preferenceToggle(
+                            ar,
+                            Icons.translate,
+                            Icons.language,
+                            'العربية',
+                            'English',
+                            (v) async {
+                              await preferences(language: v ? 'ar' : 'en');
+                              if (ctx.mounted) update(() {});
+                            },
+                          ),
                         ),
-                      ),
-                      ListTile(
-                        title: Text(ar ? 'المظهر' : 'Appearance'),
-                        trailing: preferenceToggle(
-                          night,
-                          Icons.dark_mode_outlined,
-                          Icons.light_mode_outlined,
-                          ar ? 'داكن' : 'Dark',
-                          ar ? 'فاتح' : 'Light',
-                          (v) async {
-                            await preferences(night: v);
-                            if (ctx.mounted) update(() {});
-                          },
+                        ListTile(
+                          title: Text(ar ? 'المظهر' : 'Appearance'),
+                          trailing: preferenceToggle(
+                            night,
+                            Icons.dark_mode_outlined,
+                            Icons.light_mode_outlined,
+                            ar ? 'داكن' : 'Dark',
+                            ar ? 'فاتح' : 'Light',
+                            (v) async {
+                              await preferences(night: v);
+                              if (ctx.mounted) update(() {});
+                            },
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   );
                 },
               ),
+              height: .82,
             ),
           ),
           if (me['force_password_change'] != true)
