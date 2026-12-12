@@ -999,11 +999,13 @@ class _SectionPageState extends State<SectionPage> {
       back: widget.back,
       selectable: !directory,
       trailing: canWrite(false)
-          ? GlassHeaderButton(
-              symbol: 'plus',
-              title: t('إضافة', 'Add'),
-              width: 86,
+          ? TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: headerBadge,
+                foregroundColor: Colors.white,
+              ),
               onPressed: () => editResource(),
+              child: Text(t('إضافة', 'Add')),
             )
           : report && canExport
           ? pdfButton(t('طباعة', 'Print'), printReport)
@@ -1224,6 +1226,7 @@ Future<void> openRequestDetail(
 ) async {
   await Navigator.of(context).push(
     MaterialPageRoute(
+      allowSnapshotting: false,
       builder: (_) => RequestDetail(api: api, id: id),
     ),
   );

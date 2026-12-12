@@ -162,6 +162,8 @@ class _SlideToSendState extends State<SlideToSend>
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return Semantics(
       label: widget.label,
+      button: true,
+      onTap: widget.busy || sending ? null : send,
       child: LayoutBuilder(
         builder: (context, box) {
           final travel = (box.maxWidth - 64).clamp(1.0, double.infinity).toDouble();
@@ -244,6 +246,7 @@ class _SlideToSendState extends State<SlideToSend>
                             : rtl
                             ? Icons.arrow_back_rounded
                             : Icons.arrow_forward_rounded,
+                        textDirection: TextDirection.ltr,
                         color: Colors.white,
                       ),
                     ),

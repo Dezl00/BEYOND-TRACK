@@ -14,6 +14,7 @@ Future<bool?> openRequestForm(
 ) {
   return Navigator.of(context).push<bool>(
     MaterialPageRoute(
+      allowSnapshotting: false,
       builder: (_) =>
           RequestForm(api: api, queue: queue, project: project, arabic: arabic),
     ),
@@ -301,13 +302,25 @@ class _RequestFormState extends State<RequestForm> {
           trailing: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Center(
-              child: GlassHeaderButton(
-                symbol: 'chevron.down',
-                title: project.name.isEmpty
-                    ? t('اختيار المشروع', 'Choose project')
-                    : project.name,
-                width: MediaQuery.sizeOf(context).width * .42,
-                onPressed: ready && !busy ? changeProject : null,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * .42,
+                ),
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    backgroundColor: headerBadge,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: ready && !busy ? changeProject : null,
+                  icon: const Icon(Icons.expand_more, size: 18),
+                  label: Text(
+                    project.name.isEmpty
+                        ? t('اختيار المشروع', 'Choose project')
+                        : project.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
             ),
           ),
