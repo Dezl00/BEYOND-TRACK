@@ -116,12 +116,14 @@ class _RequestOperationState extends State<RequestOperation> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      final added = await widget.api.pickAttachments(
+      await widget.api.pickAttachments(
         widget.request['id'],
         purpose,
         key,
+        onUploaded: (file) {
+          if (mounted) setState(() => files.add(file));
+        },
       );
-      if (mounted) files.addAll(added);
     } catch (e) {
       if (mounted) TrackToast.error(context, e.toString());
     } finally {
@@ -451,9 +453,16 @@ class _RequestOperationState extends State<RequestOperation> {
                               decoration: BoxDecoration(
                                 color: decisions[l['id']] == choice
                                     ? (choice
-                                          ? const Color(0xffd9f5df)
-                                          : const Color(0xffffdcdc))
-                                    : const Color(0xffeeeeee),
+                                          ? (Theme.of(context).brightness ==
+                                                    Brightness.dark
+                                                ? const Color(0xff183a26)
+                                                : const Color(0xffd9f5df))
+                                          : Theme.of(
+                                              context,
+                                            ).colorScheme.errorContainer)
+                                    : Theme.of(
+                                        context,
+                                      ).colorScheme.surfaceContainerLow,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
@@ -464,9 +473,14 @@ class _RequestOperationState extends State<RequestOperation> {
                                   fontSize: 11,
                                   color: decisions[l['id']] == choice
                                       ? (choice
-                                            ? const Color(0xff159447)
-                                            : const Color(0xffd93636))
-                                      : Colors.black,
+                                            ? (Theme.of(context).brightness ==
+                                                      Brightness.dark
+                                                  ? const Color(0xff91e2a6)
+                                                  : const Color(0xff126746))
+                                            : Theme.of(
+                                                context,
+                                              ).colorScheme.onErrorContainer)
+                                      : Theme.of(context).colorScheme.onSurface,
                                 ),
                               ),
                             ),
@@ -585,8 +599,10 @@ class _RequestOperationState extends State<RequestOperation> {
             Expanded(
               child: OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  backgroundColor: const Color(0xffeeeeee),
-                  foregroundColor: Colors.black,
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerLow,
+                  foregroundColor: Theme.of(context).colorScheme.onSurface,
                   side: BorderSide.none,
                   minimumSize: const Size.fromHeight(42),
                   shape: RoundedRectangleBorder(
@@ -616,8 +632,10 @@ class _RequestOperationState extends State<RequestOperation> {
             Expanded(
               child: OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  backgroundColor: const Color(0xffeeeeee),
-                  foregroundColor: Colors.black,
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerLow,
+                  foregroundColor: Theme.of(context).colorScheme.onSurface,
                   side: BorderSide.none,
                   minimumSize: const Size.fromHeight(42),
                   shape: RoundedRectangleBorder(
@@ -715,8 +733,12 @@ class _RequestOperationState extends State<RequestOperation> {
           width: double.infinity,
           child: FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xffdef4e5),
-              foregroundColor: const Color(0xff167440),
+              backgroundColor: (Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xff183a26)
+                  : const Color(0xffd9f5df)),
+              foregroundColor: (Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xff91e2a6)
+                  : const Color(0xff126746)),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
               ),
@@ -764,8 +786,10 @@ class _RequestOperationState extends State<RequestOperation> {
                   width: double.infinity,
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xffe8f0ff),
-                      foregroundColor: trackBlue,
+                      backgroundColor: Theme.of(
+                        context,
+                      ).colorScheme.surfaceContainerLow,
+                      foregroundColor: Theme.of(context).colorScheme.primary,
                     ),
                     onPressed: busy
                         ? null

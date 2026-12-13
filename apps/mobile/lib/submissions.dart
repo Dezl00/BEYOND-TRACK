@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'dart:convert';
-import 'dart:math';
+
 import 'package:sqflite/sqflite.dart';
 import 'api.dart';
 
@@ -76,31 +76,97 @@ class SubmissionQueue extends ChangeNotifier {
     if (active) notifyListeners();
   }
 
+  String? lastSubmission;
   Future<void> submit(Map<String, dynamic> fields) async {
-    final bytes = List.generate(16, (_) => Random.secure().nextInt(256));
-    bytes[6] = (bytes[6] & 15) | 64;
-    bytes[8] = (bytes[8] & 63) | 128;
-    final hex = bytes.map((n) => n.toRadixString(16).padLeft(2, '0')).join();
-    final id =
-        '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+    if (!active || api.session != session) throw StateError('Session changed');
+    final id = TrackApi.operationId();
+    final payload = Map<String, dynamic>.of(fields);
+    final draft = payload.remove('_draft');
     await (await db).transaction((tx) async {
       await tx.insert('queue', {
         'id': id,
         'owner': user,
-        'payload': jsonEncode({...fields, 'submit': true, 'submissionId': id}),
+        'payload': jsonEncode({
+          ...payload,
+          'submit': true,
+          'submissionId': id,
+          if (draft != null) '_draft': draft,
+        }),
       });
       await tx.delete('drafts', where: 'owner=?', whereArgs: [user]);
     });
+    lastSubmission = id;
     notifyListeners();
     unawaited(flush());
   }
 
-  Future<List<Map<String, Object?>>> items() async => (await db).query(
-    'queue',
-    columns: ['id', 'issue'],
-    where: 'owner=?',
-    whereArgs: [user],
-  );
+  Future<List<Map<String, Object?>>> items() async {
+    final entries = await (await db).query(
+      'queue',
+      where: 'owner=?',
+      whereArgs: [user],
+      orderBy: 'rowid',
+    );
+    return entries.map((row) {
+      final data = jsonDecode(row['payload'] as String) as Map;
+      return <String, Object?>{
+        'id': row['id'],
+        'issue': row['issue'],
+        'command': data['command'] ?? 'request',
+        'reference':
+            data['_draft']?['projectName'] ??
+            data['data']?['id'] ??
+            data['projectId'],
+      };
+    }).toList();
+  }
+
+  Future<bool> recover(String id) async {
+    if (!active || api.session != session) return false;
+    final restored = await (await db).transaction((tx) async {
+      if ((await tx.query(
+        'drafts',
+        where: 'owner=?',
+        whereArgs: [user],
+      )).isNotEmpty)
+        return false;
+      final rows = await tx.query(
+        'queue',
+        where: 'owner=? AND id=? AND issue IS NOT NULL',
+        whereArgs: [user, id],
+      );
+      if (rows.isEmpty) return false;
+      final data = jsonDecode(rows.single['payload'] as String) as Map;
+      if (data.containsKey('command')) return false;
+      final draft =
+          data['_draft'] ??
+          {
+            'projectId': data['projectId'],
+            'projectName': data['projectId'],
+            'notes': data['notes'] ?? '',
+            'requiredBy': data['requiredBy'] ?? '',
+            'lines': [
+              for (final line in data['lines'])
+                {
+                  'id': line['materialId'],
+                  'name': line['materialId'],
+                  'quantity': line['quantity'].toString(),
+                  'notes': line['notes'] ?? '',
+                },
+            ],
+          };
+      await tx.insert('drafts', {'owner': user, 'payload': jsonEncode(draft)});
+      await tx.delete(
+        'queue',
+        where: 'owner=? AND id=?',
+        whereArgs: [user, id],
+      );
+      return true;
+    });
+    if (restored && active) notifyListeners();
+    return restored;
+  }
+
   Future<void> discard(String id) async {
     await (await db).delete(
       'queue',
@@ -125,6 +191,12 @@ class SubmissionQueue extends ChangeNotifier {
         try {
           final payload =
               jsonDecode(item['payload'] as String) as Map<String, dynamic>;
+          payload.remove('_draft');
+          // Legacy offline notification edits included an unverified OTP default.
+          if (payload['command'] == 'preferences' &&
+              payload['data']?['preferences'] != null) {
+            payload['data'].remove('otpEnabled');
+          }
           if (payload['command'] == 'local-display') {
             await api.call(
               '/api/auth/display',

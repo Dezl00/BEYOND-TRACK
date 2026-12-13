@@ -60,6 +60,7 @@ class DeviceNotifications {
     }
   }
 
+  final pending = ValueNotifier(false);
   bool syncing = false;
   Future<void> setPreference(String user, bool enabled) async {
     if (enabled) {
@@ -79,6 +80,7 @@ class DeviceNotifications {
       key: 'notifyPending:$user',
       value: enabled ? '1' : '0',
     );
+    pending.value = true;
     unawaited(sync(user));
   }
 
@@ -88,13 +90,17 @@ class DeviceNotifications {
     final session = api.session;
     try {
       final desired = await api.storage.read(key: 'notifyPending:$user');
-      if (desired == null ||
-          api.session != session ||
-          await api.storage.read(key: 'notifySynced:$user') == desired)
-        return;
+      if (api.session != session) return;
+      final synced = await api.storage.read(key: 'notifySynced:$user');
+      if (api.session != session) return;
+      pending.value = desired != null && desired != synced;
+      if (!pending.value) return;
       await update(user, desired == '1', requestPermission: false);
       if (api.session == session)
         await api.storage.write(key: 'notifySynced:$user', value: desired);
+      if (api.session == session)
+        pending.value =
+            await api.storage.read(key: 'notifyPending:$user') != desired;
     } catch (_) {
       // Keep the preference for the next sync after connectivity returns.
     } finally {
@@ -159,6 +165,7 @@ class DeviceNotifications {
   }
 
   void detach() {
+    pending.value = false;
     refresh?.cancel();
     refresh = null;
     registered = null;

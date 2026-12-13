@@ -58,9 +58,7 @@ class _ProjectPickerSheet extends StatelessWidget {
                 width: 38,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: .25),
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
@@ -179,9 +177,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
     Widget tile(String name, String id) {
       final selected = id == selectedId;
       return Material(
-        color: selected
-            ? scheme.primary.withValues(alpha: .07)
-            : trackSurface(context),
+        color: selected ? scheme.surfaceContainerLow : trackSurface(context),
         child: InkWell(
           onTap: () => setState(() {
             selectedId = id;
@@ -218,7 +214,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
               hintText: widget.arabic ? 'بحث' : 'Search',
               prefixIcon: const Icon(Icons.search),
               filled: true,
-              fillColor: trackSurface(context),
+              fillColor: scheme.surfaceContainerLow,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(13),
                 borderSide: BorderSide(color: scheme.outlineVariant, width: .8),
@@ -303,7 +299,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
               Expanded(
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: scheme.onSurface.withValues(alpha: .07),
+                    backgroundColor: scheme.surfaceContainerLow,
                     foregroundColor: scheme.onSurface,
                     side: BorderSide.none,
                     minimumSize: const Size.fromHeight(48),

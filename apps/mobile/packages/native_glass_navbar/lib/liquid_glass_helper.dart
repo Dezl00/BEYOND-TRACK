@@ -14,7 +14,12 @@ class LiquidGlassHelper {
   ///
   /// Returns `true` if the platform is iOS and the native check returns true.
   /// Returns `false` otherwise.
-  static Future<bool> isLiquidGlassSupported() async {
+  static bool? supported;
+  static Future<bool>? _pending;
+  static Future<bool> isLiquidGlassSupported() =>
+      _pending ??= _check().then((value) => supported = value);
+
+  static Future<bool> _check() async {
     if (!Platform.isIOS) return false;
     try {
       final bool supported = await _channel.invokeMethod(

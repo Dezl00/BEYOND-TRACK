@@ -250,6 +250,13 @@ class _RequestFormState extends State<RequestForm> {
     setState(() => busy = true);
     try {
       await widget.queue.submit({
+        '_draft': {
+          'projectId': project.id,
+          'projectName': project.name,
+          'notes': scope.text,
+          'requiredBy': requiredBy,
+          'lines': lines.values.toList(),
+        },
         'projectId': project.id,
         'notes': scope.text.trim(),
         'requiredBy': requiredBy,
@@ -276,7 +283,7 @@ class _RequestFormState extends State<RequestForm> {
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
       side: BorderSide(
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .14),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         width: .7,
       ),
     ),
@@ -409,10 +416,13 @@ class _RequestFormState extends State<RequestForm> {
                                 color: scheme.onSurfaceVariant,
                               ),
                               const SizedBox(width: 10),
-                              Text(
-                                t(
-                                  'اختر مادة من المشروع',
-                                  'Choose a project material',
+                              Flexible(
+                                child: Text(
+                                  t(
+                                    'اختر مادة من المشروع',
+                                    'Choose a project material',
+                                  ),
+                                  textAlign: TextAlign.center,
                                 ),
                               ),
                             ],
@@ -533,7 +543,7 @@ class _QuantityState extends State<_Quantity> {
     textDirection: TextDirection.ltr,
     child: Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .06),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(

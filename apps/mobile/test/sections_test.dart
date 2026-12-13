@@ -127,6 +127,22 @@ class FakeApi extends TrackApi {
   }
 }
 
+class DetailApi extends FakeApi {
+  @override
+  Future<Map<String, dynamic>> page(
+    String path, {
+    bool force = false,
+    void Function(Map<String, dynamic>)? preview,
+  }) async {
+    final id = path.split('/').last;
+    return {
+      ...await super.call('/api/requests/q1'),
+      'id': id,
+      'number': 'request-$id',
+    };
+  }
+}
+
 void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({
@@ -154,6 +170,52 @@ void main() {
     of: find.byKey(const ValueKey('primaryNavigation')),
     matching: find.text(label),
   );
+  testWidgets('swipe from account returns to the retained home tab', (
+    tester,
+  ) async {
+    final api = FakeApi()..locale = 'en';
+    addTearDown(api.client.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.iOS),
+        home: Overview(
+          api: api,
+          profile: const {
+            'name': 'Employee',
+            'permissions': [],
+            'navigation': [],
+          },
+          arabic: false,
+          queue: null,
+          account: const Text('Profile'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(tab('Account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile'), findsOneWidget);
+    await tester.dragFrom(const Offset(360, 215), const Offset(320, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile'), findsNothing);
+    expect(find.text('Hello'), findsOneWidget);
+  });
+  testWidgets('changing the request ID discards the previous record', (
+    t,
+  ) async {
+    final api = DetailApi()..locale = 'en';
+    addTearDown(api.client.close);
+    for (final id in ['a', 'b']) {
+      await t.pumpWidget(
+        MaterialApp(
+          home: RequestDetail(api: api, id: id),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('request-$id'), findsWidgets);
+      if (id == 'b') expect(find.text('request-a'), findsNothing);
+    }
+  });
   testWidgets('Arabic bottom tabs run right to left and open the account', (
     tester,
   ) async {
@@ -336,8 +398,8 @@ void main() {
       expect(find.text('6'), findsOneWidget);
       await tester.tap(find.byTooltip('Edit'));
       await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsOneWidget);
-      await tester.tap(find.byType(CloseButton));
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.pageBack();
       await tester.pumpAndSettle();
       for (final (level, label) in [
         (1, 'Main'),
@@ -370,7 +432,7 @@ void main() {
       api.client.close();
     },
   );
-  testWidgets('bell opens an anchored inbox and links to all notifications', (
+  testWidgets('bell opens the notification page and marks messages read', (
     tester,
   ) async {
     final api = FakeApi()..locale = 'en';
@@ -378,11 +440,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Notifications'));
     await tester.pumpAndSettle();
-    expect(find.text('Mark all read'), findsOneWidget);
-    await tester.tap(find.text('Mark all read'));
+    expect(find.text('Read all'), findsOneWidget);
+    await tester.tap(find.text('Read all'));
     await tester.pumpAndSettle();
     expect(api.paths, contains('/api/commands'));
-    await tester.tap(find.text('View all notifications'));
+    expect(find.text('Read all'), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.byType(SectionPage), findsOneWidget);
     api.client.close();

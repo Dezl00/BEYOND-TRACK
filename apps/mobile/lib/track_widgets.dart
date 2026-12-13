@@ -3,7 +3,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'mobile_surfaces.dart';
 import 'page_motion.dart';
 import 'section_labels.dart';
 
@@ -92,7 +91,6 @@ class _GlassSwitchState extends State<GlassSwitch> {
             : Stack(
                 alignment: Alignment.center,
                 children: [
-                  const SizedBox(width: 52, height: 32, child: ControlGlass()),
                   if (Theme.of(context).platform == TargetPlatform.iOS)
                     CupertinoSwitch(
                       value: widget.value,
@@ -125,9 +123,13 @@ class GlassSwitchListTile extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    title: title,
-    trailing: GlassSwitch(value: value, onChanged: onChanged),
+  Widget build(BuildContext context) => MergeSemantics(
+    child: ListTile(
+      title: title,
+      enabled: onChanged != null,
+      onTap: onChanged == null ? null : () => onChanged!(!value),
+      trailing: GlassSwitch(value: value, onChanged: onChanged),
+    ),
   );
 }
 
@@ -185,6 +187,9 @@ class _GlassHeaderButtonState extends State<GlassHeaderButton> {
   Widget build(BuildContext context) => Semantics(
     label: widget.semanticLabel ?? widget.title ?? widget.symbol,
     button: true,
+    enabled: widget.onPressed != null,
+    excludeSemantics: true,
+    onTap: widget.onPressed,
     child: SizedBox(
       width: widget.width,
       height: widget.height,
@@ -194,11 +199,29 @@ class _GlassHeaderButtonState extends State<GlassHeaderButton> {
               creationParams: config,
               creationParamsCodec: const StandardMessageCodec(),
               onPlatformViewCreated: (id) {
+                if (!mounted) return;
                 channel = MethodChannel('NativeGlassControl_$id');
+                channel!.invokeMethod('update', config);
                 channel!.setMethodCallHandler((call) async {
                   if (call.method == 'pressed') widget.onPressed?.call();
                 });
               },
+            )
+          : widget.symbol == 'plus' && widget.title == null
+          ? Material(
+              shape: CircleBorder(
+                side: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+              color: Theme.of(
+                context,
+              ).colorScheme.surface.withValues(alpha: .72),
+              child: IconButton(
+                onPressed: widget.onPressed,
+                icon: const Icon(Icons.add_rounded, size: 28),
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
             )
           : TextButton(
               onPressed: widget.onPressed,
@@ -207,11 +230,7 @@ class _GlassHeaderButtonState extends State<GlassHeaderButton> {
                 foregroundColor: Colors.white,
               ),
               child: widget.title == null
-                  ? Icon(
-                      widget.symbol == 'plus'
-                          ? Icons.add_rounded
-                          : Icons.notifications_none_rounded,
-                    )
+                  ? const Icon(Icons.notifications_none_rounded)
                   : Text(
                       widget.title!,
                       maxLines: 1,
@@ -575,7 +594,7 @@ class _LiveSearchState extends State<LiveSearch> {
         hintStyle: TextStyle(fontFamily: font),
         isDense: true,
         filled: true,
-        fillColor: trackSurface(context),
+        fillColor: scheme.surfaceContainerLow,
         contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
         prefixIconConstraints: const BoxConstraints(
           minWidth: 36,
@@ -692,8 +711,10 @@ class StatusBadge extends StatelessWidget {
       _ => (0xffeeeeef, 0xff484d55, Icons.radio_button_unchecked_rounded),
     };
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final background = Color(bg);
-    final foreground = Color(fg);
+    final neutral = icon == Icons.radio_button_unchecked_rounded;
+    final scheme = Theme.of(context).colorScheme;
+    final background = neutral ? scheme.surfaceContainerLow : Color(bg);
+    final foreground = neutral ? scheme.onSurface : Color(fg);
     return Tooltip(
       message: label,
       child: Container(
@@ -702,7 +723,9 @@ class StatusBadge extends StatelessWidget {
           vertical: 7,
         ),
         decoration: BoxDecoration(
-          color: dark ? foreground.withValues(alpha: .18) : background,
+          color: dark && !neutral
+              ? foreground.withValues(alpha: .18)
+              : background,
           borderRadius: BorderRadius.circular(18),
         ),
         child: Row(
@@ -815,62 +838,68 @@ class _StatusTabsState extends State<StatusTabs> {
   Widget build(BuildContext context) {
     final palette = Theme.of(context).colorScheme;
     final font = widget.arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final id in <int?>[null, ...widget.statuses])
-            Padding(
-              key: keys.putIfAbsent(keyFor(id), () => GlobalKey()),
-              padding: const EdgeInsetsDirectional.only(end: 7),
-              child: Builder(
-                builder: (context) {
-                  final selected = widget.value == id;
-                  return Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => widget.changed(id),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 190),
-                        curve: Curves.easeOutCubic,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: selected ? trackBlue : trackSurface(context),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
+    return BackSwipeExclusion(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final id in <int?>[null, ...widget.statuses])
+              Padding(
+                key: keys.putIfAbsent(keyFor(id), () => GlobalKey()),
+                padding: const EdgeInsetsDirectional.only(end: 7),
+                child: Builder(
+                  builder: (context) {
+                    final selected = widget.value == id;
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => widget.changed(id),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 190),
+                          curve: Curves.easeOutCubic,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
                             color: selected
                                 ? trackBlue
-                                : palette.outlineVariant,
-                            width: selected ? 1 : .8,
+                                : palette.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: selected
+                                  ? trackBlue
+                                  : palette.outlineVariant,
+                              width: selected ? 1 : .8,
+                            ),
                           ),
-                        ),
-                        child: Text(
-                          id == null
-                              ? (widget.arabic ? 'الكل' : 'All')
-                              : (widget.arabic
-                                    ? statusesArabic
-                                    : statusesEnglish)[id],
-                          style: TextStyle(
-                            fontFamily: font,
-                            fontSize: 12,
-                            height: 1.2,
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                            color: selected ? Colors.white : palette.onSurface,
+                          child: Text(
+                            id == null
+                                ? (widget.arabic ? 'الكل' : 'All')
+                                : (widget.arabic
+                                      ? statusesArabic
+                                      : statusesEnglish)[id],
+                            style: TextStyle(
+                              fontFamily: font,
+                              fontSize: 12,
+                              height: 1.2,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: selected
+                                  ? Colors.white
+                                  : palette.onSurface,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -954,7 +983,7 @@ class RequestTable extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Material(
-          color: scheme.surface.withValues(alpha: .55),
+          color: scheme.surface,
           borderRadius: BorderRadius.circular(16),
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
@@ -962,7 +991,7 @@ class RequestTable extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
               decoration: BoxDecoration(
-                border: Border.all(color: color.withValues(alpha: .08)),
+                border: Border.all(color: scheme.outlineVariant),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
@@ -1182,22 +1211,17 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
         .toInt();
     final next = DateTime(nextYear, nextMonth, nextDay);
     setState(() => selected = next);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (yearWheel.hasClients &&
-          yearWheel.selectedItem != next.year - widget.firstDate.year) {
-        yearWheel.jumpToItem(next.year - widget.firstDate.year);
-      }
-      if (monthWheel.hasClients &&
-          monthWheel.selectedItem != next.month - _firstMonth(next.year)) {
-        monthWheel.jumpToItem(next.month - _firstMonth(next.year));
-      }
-      if (dayWheel.hasClients &&
-          dayWheel.selectedItem !=
-              next.day - _firstDay(next.year, next.month)) {
-        dayWheel.jumpToItem(next.day - _firstDay(next.year, next.month));
-      }
-    });
+    if (day == null)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || selected != next) return;
+        final index = selected.day - _firstDay(selected.year, selected.month);
+        if (dayWheel.hasClients && dayWheel.selectedItem != index)
+          dayWheel.jumpToItem(index);
+        if (year != null && monthWheel.hasClients) {
+          final m = selected.month - _firstMonth(selected.year);
+          if (monthWheel.selectedItem != m) monthWheel.jumpToItem(m);
+        }
+      });
   }
 
   String _monthName(int month) {
@@ -1220,9 +1244,12 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
   }) {
     final color = Theme.of(context).colorScheme.onSurface;
     return Expanded(
+      flex: controller == monthWheel ? 5 : 3,
       child: CupertinoPicker(
         scrollController: controller,
-        itemExtent: 42,
+        itemExtent: MediaQuery.textScalerOf(
+          context,
+        ).scale(25).clamp(42.0, 70.0).toDouble(),
         useMagnifier: true,
         magnification: 1.08,
         onSelectedItemChanged: changed,
@@ -1275,7 +1302,7 @@ class _WheelDateSheetState extends State<_WheelDateSheet> {
                 width: 38,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurface.withValues(alpha: .25),
+                  color: theme.colorScheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),

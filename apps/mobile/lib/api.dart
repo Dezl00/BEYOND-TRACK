@@ -38,6 +38,7 @@ class TrackApi {
   final _pending = <String, Future<Map<String, dynamic>>>{};
   int _generation = 0;
   final changes = ValueNotifier(0);
+  final inboxRevision = ValueNotifier(0);
   String _pathKey(String path) =>
       path == '/api/v1/pages/me' ? path : '$locale:$path';
 
@@ -140,7 +141,11 @@ class TrackApi {
           current != session ||
           generation != _generation)
         rethrow;
-      if (saved != null) return saved;
+      if (saved != null) {
+        if (Uri.parse(path).path.startsWith('/api/requests/'))
+          return {...saved, '_offline': true};
+        return saved;
+      }
       final uri = Uri.parse(path),
           params = Map<String, String>.of(Uri.parse(path).queryParameters);
       final query = params.remove('q')?.toLowerCase(),
@@ -151,6 +156,7 @@ class TrackApi {
             (params.isEmpty ? '' : '?' + Uri(queryParameters: params).query);
         final local = await cache.read(current, _pathKey(base));
         if (local?['items'] is List &&
+            local?['next'] == null &&
             session == current &&
             generation == _generation) {
           return {
@@ -178,8 +184,7 @@ class TrackApi {
           };
         }
       }
-      if (uri.path == '/api/v1/pages/notifications')
-        return {'items': [], 'next': null};
+
       throw ApiFailure(
         0,
         locale == 'ar'
@@ -237,6 +242,7 @@ class TrackApi {
         });
         if (session != current) return;
         await cache.synced(current, id);
+        inboxRevision.value++;
       }
     } catch (_) {
       /* Retry when online. */
@@ -286,18 +292,14 @@ class TrackApi {
           !(error is SocketException || error is TimeoutException))
         rethrow;
       final id = data!['data']['id'];
-      final inbox = await cache.read(
-        current,
-        _pathKey('/api/v1/pages/notifications'),
-      );
-      await readNotifications(
-        id is String
-            ? [id]
-            : [
-                for (final row in inbox?['items'] ?? [])
-                  if (row['read_at'] == null) row['id'] as String,
-              ],
-      );
+      if (id is! String)
+        throw ApiFailure(
+          0,
+          locale == 'ar'
+              ? 'اتصل بالإنترنت لتحديد الكل كمقروء'
+              : 'Connect to mark all notifications as read',
+        );
+      await readNotifications([id]);
       return {};
     }
     if (current != null &&
@@ -390,8 +392,9 @@ class TrackApi {
     final req = await client.getUrl(origin.resolve('/api/attachments/$id'));
     req.followRedirects = false;
     req.cookies.add(Cookie('__Host-bt', session!));
-    final res = await req.close(), url = res.headers.value('location');
-    await res.drain<void>();
+    final res = await req.close().timeout(const Duration(seconds: 25)),
+        url = res.headers.value('location');
+    await res.drain<void>().timeout(const Duration(seconds: 25));
     if (res.statusCode != 302 || url == null)
       throw ApiFailure(res.statusCode, 'HTTP ${res.statusCode}');
     await const MethodChannel(
@@ -402,8 +405,9 @@ class TrackApi {
   Future<List<Map<String, String>>> pickAttachments(
     String id,
     String purpose,
-    String key,
-  ) async {
+    String key, {
+    void Function(Map<String, String>)? onUploaded,
+  }) async {
     final current = session;
     pickingFile = true;
     late final List<XFile> files;
@@ -431,6 +435,16 @@ class TrackApi {
       pickingFile = false;
     }
     final results = <Map<String, String>>[];
+    for (final file in files) {
+      final length = await file.length();
+      if (length == 0)
+        throw ApiFailure(0, locale == 'ar' ? 'الملف فارغ' : 'File is empty');
+      if (length > 4 * 1024 * 1024)
+        throw ApiFailure(
+          0,
+          locale == 'ar' ? 'الحد الأقصى 4 ميغابايت' : 'Maximum size is 4 MB',
+        );
+    }
     for (final file in files) {
       if (session != current || current == null)
         throw StateError('Session expired');
@@ -471,13 +485,19 @@ class TrackApi {
       req.add(bytes);
       req.add(utf8.encode('\r\n--$boundary--\r\n'));
       final res = await req.close().timeout(const Duration(seconds: 45)),
-          data = jsonDecode(await utf8.decoder.bind(res).join());
+          data = jsonDecode(
+            await utf8.decoder
+                .bind(res)
+                .join()
+                .timeout(const Duration(seconds: 45)),
+          );
       if (res.statusCode >= 300)
         throw ApiFailure(
           res.statusCode,
           data['error'] ?? 'HTTP ${res.statusCode}',
         );
       results.add({'id': data['id'], 'name': name});
+      onUploaded?.call(results.last);
     }
     return results;
   }

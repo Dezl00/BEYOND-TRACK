@@ -5,18 +5,28 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'night surfaces are pure black and action colors retain their identity',
+    'neutral outlines and fills share a single achromatic color per mode',
     () {
-      final light = trackColors(false), dark = trackColors(true);
-      expect([
-        dark.surface,
-        dark.surfaceContainer,
-        dark.surfaceContainerHighest,
-      ], everyElement(Colors.black));
-      expect(dark.onSurface, Colors.white);
-      expect(dark.primary, light.primary);
-      expect(dark.primaryContainer, light.primaryContainer);
-      expect(dark.error, light.error);
+      for (final dark in [true, false]) {
+        final scheme = trackColors(dark);
+        expect(scheme.surface, dark ? Colors.black : Colors.white);
+        expect(scheme.onSurface, dark ? Colors.white : Colors.black);
+        final neutral = scheme.outlineVariant;
+        expect([
+          scheme.surfaceContainerLow,
+          scheme.surfaceContainerHighest,
+          scheme.outline,
+          scheme.surfaceContainer,
+          scheme.secondaryContainer,
+        ], everyElement(neutral));
+        expect(neutral.r, neutral.g);
+        expect(neutral.b, neutral.g);
+        expect(neutral.a, 1);
+        expect(
+          scheme.onSurface.computeLuminance() - neutral.computeLuminance(),
+          dark ? greaterThan(.7) : lessThan(-.7),
+        );
+      }
     },
   );
 

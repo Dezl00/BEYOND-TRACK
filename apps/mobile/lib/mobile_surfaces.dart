@@ -44,66 +44,23 @@ Color trackSurfaceColor(BuildContext context) =>
     ? Colors.black
     : Colors.white;
 
-class SkeletonCards extends StatefulWidget {
+class SkeletonCards extends StatelessWidget {
   const SkeletonCards({super.key, this.count = 4});
   final int count;
   @override
-  State<SkeletonCards> createState() => _SkeletonCardsState();
-}
-
-class _SkeletonCardsState extends State<SkeletonCards>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController motion = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1900),
-  )..repeat(reverse: true);
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      motion.stop();
-    } else if (!motion.isAnimating) {
-      motion.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    motion.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: AnimatedBuilder(
-      animation: motion,
-      builder: (_, __) => Column(
-        children: [
-          for (var i = 0; i < widget.count; i++)
-            Container(
-              height: 72,
-              margin: const EdgeInsets.symmetric(vertical: 6),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                gradient: LinearGradient(
-                  begin: Alignment(-1 + motion.value * 2, 0),
-                  end: const Alignment(1, 1),
-                  colors: [
-                    Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: .035),
-                    Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: .075),
-                    Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: .035),
-                  ],
-                ),
-              ),
+    child: Column(
+      children: [
+        for (var i = 0; i < count; i++)
+          Container(
+            height: 72,
+            margin: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(18),
             ),
-        ],
-      ),
+          ),
+      ],
     ),
   );
 }

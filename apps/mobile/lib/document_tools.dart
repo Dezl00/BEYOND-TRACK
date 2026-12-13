@@ -133,7 +133,7 @@ Future<void> previewDocument(
   List<DocumentTable> tables,
 ) async {
   try {
-    api.pickingFile = true;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       final asset = await rootBundle.loadString('assets/brand/logo.svg');
       final family = api.locale == 'ar' ? 'IBMPlexSansArabic' : 'IBMPlexSans';
@@ -147,6 +147,7 @@ Future<void> previewDocument(
               ),
       ]);
       await documents.invokeMethod('previewDocument', {
+        'dark': dark,
         'title': title,
         'rtl': api.locale == 'ar',
         'html': documentHtml(
@@ -175,8 +176,6 @@ Future<void> previewDocument(
     }
   } catch (e) {
     if (context.mounted) TrackToast.error(context, e.toString());
-  } finally {
-    api.pickingFile = false;
   }
 }
 

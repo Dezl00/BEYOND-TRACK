@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:beyond_track/main.dart' show trackColors;
+import 'package:beyond_track/date_filters.dart';
 import 'package:beyond_track/account_settings.dart';
 import 'package:beyond_track/sections.dart';
 import 'package:flutter/material.dart';
@@ -129,7 +132,99 @@ class UsersApi extends OptionsApi {
   }
 }
 
+class SecurityApi extends SettingsApi {
+  @override
+  Future<Map<String, dynamic>> call(
+    String path, [
+    Map<String, dynamic>? data,
+  ]) async {
+    commands.add(data!);
+    return {};
+  }
+}
+
 void main() {
+  testWidgets('security saves only explicit OTP state when tapping the row', (
+    t,
+  ) async {
+    final api = SecurityApi()..locale = 'en';
+    addTearDown(api.client.close);
+    await t.pumpWidget(
+      MaterialApp(
+        home: AccountSettings(
+          api: api,
+          section: 'security',
+          title: 'Security',
+          owner: false,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Two-step verification'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(api.commands.single['data'], {'otpEnabled': true});
+  });
+  for (final ar in [true, false])
+    for (final scale in [1.0, 1.5, 2.0]) {
+      testWidgets('custom period at 375 pixels ar=$ar scale=$scale', (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(375, 812);
+        addTearDown(t.view.reset);
+        final api = OptionsApi()..locale = ar ? 'ar' : 'en';
+        addTearDown(api.client.close);
+        await t.pumpWidget(
+          MaterialApp(
+            locale: Locale(api.locale),
+            supportedLocales: const [Locale('ar'), Locale('en')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            theme: ThemeData(
+              colorScheme: trackColors(ar),
+              platform: TargetPlatform.iOS,
+            ),
+            builder: (c, w) => MediaQuery(
+              data: MediaQuery.of(
+                c,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: w!,
+            ),
+            home: Scaffold(
+              body: RequestsList(
+                api: api,
+                project: 'p',
+                arabic: ar,
+                open: (_) {},
+                active: true,
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.byType(PeriodButton));
+        await t.pumpAndSettle();
+        final custom = find.text(ar ? 'فترة مخصصة' : 'Custom range');
+        await t.scrollUntilVisible(
+          custom,
+          100,
+          scrollable: find
+              .descendant(
+                of: find.byType(TrackDateSheet),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await t.pumpAndSettle();
+        await t.tap(custom);
+        await t.pumpAndSettle();
+        await t.tap(find.text(ar ? 'تطبيق' : 'Apply'));
+        await t.pumpAndSettle();
+        expect(Uri.parse(api.paths.last).queryParameters, contains('from'));
+        expect(find.byType(PeriodButton), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    }
+
   testWidgets(
     'employee activation and editing stay in one sheet with a fixed save button',
     (tester) async {
@@ -165,7 +260,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.commands.last['command'], 'user');
       expect(api.commands.last['data']['name'], 'Updated employee');
-      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -208,8 +303,8 @@ void main() {
       );
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(api.commands.first['command'], 'settings');
-      expect(api.commands.first['data']['defaultTheme'], 0);
+      expect(api.commands, hasLength(1));
+      expect(api.commands.single['data'], isNot(contains('otpEnabled')));
       expect(api.commands.last['command'], 'preferences');
       expect(tester.takeException(), isNull);
     },

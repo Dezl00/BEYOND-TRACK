@@ -25,20 +25,57 @@ class NativeTabBarFactory: NSObject, FlutterPlatformViewFactory {
 	}
 }
 
+// Attach the tab controller to the nearest Flutter view controller while its
+// platform view is actually in the hierarchy. Flutter owns the safe insets.
+private final class TabHost: UIView {
+    let tabs: LiquidGlassTabBarController
+
+    init(frame: CGRect, tabs: LiquidGlassTabBarController) {
+        self.tabs = tabs
+        super.init(frame: frame)
+        backgroundColor = .clear
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            if tabs.parent != nil {
+                tabs.willMove(toParent: nil)
+                tabs.view.removeFromSuperview()
+                tabs.removeFromParent()
+            }
+            return
+        }
+        guard tabs.parent == nil else { return }
+        var responder: UIResponder? = self
+        while let current = responder, !(current is UIViewController) {
+            responder = current.next
+        }
+        let parent = responder as? UIViewController
+        parent?.addChild(tabs)
+        tabs.view.frame = bounds
+        tabs.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(tabs.view)
+        if let parent = parent { tabs.didMove(toParent: parent) }
+    }
+}
+
 class NativeTabBarPlatformView: NSObject, FlutterPlatformView {
-	private let controller: LiquidGlassTabBarController
+	private let host: TabHost
 
 	init(frame: CGRect, viewId: Int64, args: Any?, messenger: FlutterBinaryMessenger) {
-		self.controller = LiquidGlassTabBarController(
+		self.host = TabHost(frame: frame, tabs: LiquidGlassTabBarController(
 			viewId: viewId,
 			messenger: messenger,
 			args: args
-		)
+		))
 		super.init()
 	}
 
 	func view() -> UIView {
-		return controller.view
+		return host
 	}
 }
 
@@ -58,7 +95,8 @@ struct NativeTabConfig: Equatable {
 
 struct TabBarConfig: Equatable {
 	var tabs: [NativeTabConfig] = []
-	var actionButtonSymbol: String = ""  // Default to empty
+	var actionButtonSymbol: String = ""
+	var actionButtonLabel: String = ""
 	var tintColor: UIColor = .systemBlue
 	var tintColorARGB: Int = 0xFF007AFF
 	var selectedIndex: Int = 0
@@ -79,6 +117,7 @@ struct TabBarConfig: Equatable {
 			self.tabs = tabs.map(NativeTabConfig.init)
 		}
 
+		actionButtonLabel = dict["actionButtonLabel"] as? String ?? ""
 		if let action = dict["actionButtonSymbol"] as? String {
 			self.actionButtonSymbol = action
 		}
@@ -101,11 +140,13 @@ struct TabBarConfig: Equatable {
 	func structuralChange(from other: TabBarConfig) -> Bool {
 		return standardItemCount != other.standardItemCount
 			|| hasActionButton != other.hasActionButton
+			|| actionButtonLabel != other.actionButtonLabel
 	}
 
 	static func == (lhs: TabBarConfig, rhs: TabBarConfig) -> Bool {
 		return lhs.tabs == rhs.tabs
 			&& lhs.actionButtonSymbol == rhs.actionButtonSymbol
+			&& lhs.actionButtonLabel == rhs.actionButtonLabel
 			&& lhs.tintColorARGB == rhs.tintColorARGB
 			&& lhs.selectedIndex == rhs.selectedIndex
 			&& lhs.isDark == rhs.isDark
@@ -173,7 +214,8 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 	}
 
 	private func updateLayoutDirection() {
-		tabBar.semanticContentAttribute = config.isRTL ? .forceRightToLeft : .forceLeftToRight
+		view.semanticContentAttribute = config.isRTL ? .forceRightToLeft : .forceLeftToRight
+		tabBar.semanticContentAttribute = view.semanticContentAttribute
 	}
 
 	private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -305,6 +347,7 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 			let actionVC = UIViewController()
 			actionVC.view.backgroundColor = .clear
 			let item = UITabBarItem(title: nil, image: resolveSymbol(config.actionButtonSymbol), tag: 99)
+			item.accessibilityLabel = config.actionButtonLabel
 			actionVC.tabBarItem = item
 			controllers.append(actionVC)
 		}
@@ -342,7 +385,7 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 				viewController.view.backgroundColor = .clear
 				return viewController
 			}
-			actionTab.preferredPlacement = .pinned
+			actionTab.accessibilityLabel = config.actionButtonLabel
 			newTabs.append(actionTab)
 		}
 
@@ -363,7 +406,8 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 		}
 
 		setTabs(newTabs, animated: false)
-		prominentTabIdentifier = config.hasActionButton ? Self.actionTabIdentifier : nil
+		// Keep the action inside the same capsule, including in RTL.
+		prominentTabIdentifier = nil
 		updateSelectionAndColors()
 	}
 
@@ -406,7 +450,7 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 	}
 
 	private func resolveSymbol(_ name: String) -> UIImage? {
-		let configuration = UIImage.SymbolConfiguration(pointSize: 21, weight: .light)
+		let configuration = UIImage.SymbolConfiguration(pointSize: name == config.actionButtonSymbol ? 27 : 21, weight: .light)
 		guard let symbol = UIImage(systemName: name, withConfiguration: configuration) else {
 			return UIImage(named: name)?.withRenderingMode(.alwaysTemplate)
 		}

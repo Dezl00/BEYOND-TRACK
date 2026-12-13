@@ -1,8 +1,9 @@
+import 'package:native_glass_navbar/native_glass_navbar.dart';
 import 'sections.dart';
 import 'track_widgets.dart';
 import 'page_motion.dart';
 import 'account_settings.dart';
-import 'theme_reveal.dart';
+
 import 'submissions.dart';
 import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
@@ -16,7 +17,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'api.dart';
 
-void main() => runApp(const TrackApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (defaultTargetPlatform == TargetPlatform.iOS)
+    unawaited(LiquidGlassHelper.isLiquidGlassSupported());
+  runApp(const TrackApp());
+}
+
 const blue = Color(0xff0759ea);
 
 class OtpDigitInputFormatter extends TextInputFormatter {
@@ -160,26 +167,31 @@ class _OpeningWaves extends CustomPainter {
 }
 
 ColorScheme trackColors(bool dark) {
-  final day = ColorScheme.fromSeed(
-    seedColor: Colors.black,
-  ).copyWith(primary: Colors.black, onPrimary: Colors.white);
-  return dark
-      ? day.copyWith(
-          brightness: Brightness.dark,
-          primary: trackBlue,
-          onPrimary: Colors.white,
-          surface: Colors.black,
-          onSurface: Colors.white,
-          surfaceContainerLowest: Colors.black,
-          surfaceContainerLow: Colors.black,
-          surfaceContainer: Colors.black,
-          surfaceContainerHigh: Colors.black,
-          surfaceContainerHighest: Colors.black,
-          onSurfaceVariant: const Color(0xffc6c6c6),
-          surfaceTint: Colors.transparent,
-          outlineVariant: const Color(0xff383838),
-        )
-      : day;
+  final neutral = dark ? const Color(0xff303030) : const Color(0xffe8e8e8);
+  final surface = dark ? Colors.black : Colors.white;
+  final ink = dark ? Colors.white : Colors.black;
+  return ColorScheme.fromSeed(
+    seedColor: blue,
+    brightness: dark ? Brightness.dark : Brightness.light,
+  ).copyWith(
+    primary: dark ? const Color(0xff96bfff) : blue,
+    onPrimary: dark ? Colors.black : Colors.white,
+    onSurface: ink,
+    onSurfaceVariant: ink,
+    surface: surface,
+    surfaceContainerLowest: neutral,
+    surfaceContainerLow: neutral,
+    surfaceContainer: neutral,
+    surfaceContainerHigh: neutral,
+    surfaceContainerHighest: neutral,
+    outline: neutral,
+    outlineVariant: neutral,
+    surfaceTint: Colors.transparent,
+    secondaryContainer: neutral,
+    onSecondaryContainer: ink,
+    primaryContainer: neutral,
+    onPrimaryContainer: ink,
+  );
 }
 
 class TrackApp extends StatefulWidget {
@@ -190,7 +202,6 @@ class TrackApp extends StatefulWidget {
 
 class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   final api = TrackApi();
-  final reveal = GlobalKey<ThemeRevealState>();
 
   late final devicePush = DeviceNotifications(api);
   final pushState = ValueNotifier((enabled: false, busy: false));
@@ -218,7 +229,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           !authorized ||
           defaultTargetPlatform != TargetPlatform.iOS ||
           await devicePush.soundEnabled();
-      if (authorized) {
+      if (authorized && devicePush.registered == null) {
         await api.storage.delete(key: 'notifySynced:$user');
         await api.storage.write(key: 'notifyPending:$user', value: '1');
       }
@@ -330,10 +341,24 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   void receiveLink(RemoteMessage message) {
     final id = message.data['requestId'];
     if (id is String && RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(id) && mounted) {
-      final home = homePage.currentContext;
-      if (home != null) Navigator.of(home).popUntil((route) => route.isFirst);
-      updateHome(() => notifiedRequest = id);
+      notifiedRequest = id;
+      openPendingLink();
     }
+  }
+
+  void openPendingLink() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          locked ||
+          profile == null ||
+          profile!['force_password_change'] == true)
+        return;
+      final id = notifiedRequest, ctx = homePage.currentContext;
+      if (id == null || ctx == null) return;
+      notifiedRequest = null;
+      unawaited(openRequestDetail(ctx, api, id));
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   Future<void> listenForLinks() async {
@@ -342,6 +367,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       if (!mounted) return;
       foregroundMessage = FirebaseMessaging.onMessage.listen((message) async {
         if (locked || profile == null || !pushEnabled) return;
+        api.inboxRevision.value++;
         final title = message.notification?.title;
         if (title == null) return;
         if (defaultTargetPlatform == TargetPlatform.android) {
@@ -375,8 +401,13 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   void startSync() {
     final session = api.session;
     if (profile == null || session == null) return;
-    queue?.active = false;
-    queue = SubmissionQueue(api, profile!['id'], session);
+    openPendingLink();
+    if (queue?.session != session ||
+        queue?.user != profile!['id'] ||
+        queue?.active != true) {
+      queue?.active = false;
+      queue = SubmissionQueue(api, profile!['id'], session);
+    }
     api.deferCommand = queue!.enqueueCommand;
     api.pendingSettings = queue!.pendingSettings;
     syncTimer?.cancel();
@@ -485,6 +516,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       locale = await api.storage.read(key: 'locale') ?? 'ar';
       api.locale = locale;
       dark = await api.storage.read(key: 'theme') == 'dark';
+      unawaited(syncAppearance());
       if (mounted) setState(() {});
       final ok = await const MethodChannel(
         'online.beyondtrack.app/device',
@@ -506,18 +538,31 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       if (api.session != null && profile == null) {
         try {
           profile = await loadProfile();
-          unawaited(restorePush());
         } catch (e) {
           profile = null;
           toastError(e.toString());
         }
       }
       updateHome(() => locked = false);
+      unawaited(restorePush());
       startSync();
     } catch (e) {
       toastError(e.toString());
     } finally {
       if (mounted) setState(() => authenticating = false);
+    }
+  }
+
+  Future<void> syncAppearance() async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    try {
+      await const MethodChannel(
+        'online.beyondtrack.app/device',
+      ).invokeMethod('appearance', {'dark': dark});
+    } on PlatformException {
+      /* Flutter can still render its local theme. */
+    } on MissingPluginException {
+      /* Widget tests and older runners. */
     }
   }
 
@@ -528,6 +573,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       dark = night ?? dark;
       api.locale = locale;
     });
+    if (night != null) unawaited(syncAppearance());
     final selectedLocale = locale, selectedTheme = dark ? 'dark' : 'light';
     final session = api.session;
     savingDisplay = savingDisplay
@@ -626,7 +672,12 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     );
     if (yes != true) return;
     try {
-      await api.call('/api/auth/logout', {});
+      bool offline = false;
+      try {
+        await api.call('/api/auth/logout', {});
+      } catch (_) {
+        offline = true;
+      }
       devicePush.detach();
       pushEnabled = false;
       notifiedRequest = null;
@@ -635,6 +686,14 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       queue = null;
       await api.clear();
       updateHome(() => profile = null);
+      if (offline && mounted)
+        TrackToast.info(
+          context,
+          t(
+            'خرجت من الجهاز فقط. تعذر تأكيد إنهاء الجلسة على الخادم',
+            'Signed out locally. Server sign-out could not be confirmed.',
+          ),
+        );
     } catch (e) {
       toastError(e.toString());
     }
@@ -646,7 +705,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   );
   @override
   Widget build(BuildContext context) {
-    final day = trackColors(false), scheme = trackColors(dark);
+    final scheme = trackColors(dark);
     return MaterialApp(
       scaffoldMessengerKey: messenger,
       debugShowCheckedModeBanner: false,
@@ -656,7 +715,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         ...GlobalMaterialLocalizations.delegates,
         GlobalCupertinoLocalizations.delegate,
       ],
-      themeAnimationDuration: Duration.zero,
+      themeAnimationDuration:
+          MediaQuery.maybeDisableAnimationsOf(context) == true
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
       builder: (context, child) => Directionality(
         textDirection: locale == 'ar' ? TextDirection.rtl : TextDirection.ltr,
         child: Stack(
@@ -672,7 +734,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                         ? 44
                         : 0,
                   ),
-                  child: ThemeReveal(key: reveal, child: child!),
+                  child: child!,
                 ),
               ),
             ),
@@ -713,12 +775,12 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           builders: {
             ...const PageTransitionsTheme().builders,
             TargetPlatform.android: const DirectionalPageMotion(),
-            TargetPlatform.iOS: const DirectionalPageMotion(),
+            TargetPlatform.iOS: const InteractivePageMotion(),
           },
         ),
         dialogTheme: DialogThemeData(
           elevation: 0,
-          backgroundColor: dark ? const Color(0xff18191b) : Colors.white,
+          backgroundColor: scheme.surface,
           surfaceTintColor: Colors.transparent,
           insetPadding: const EdgeInsets.symmetric(
             horizontal: 20,
@@ -726,15 +788,12 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: BorderSide(
-              color: scheme.onSurface.withValues(alpha: .12),
-              width: .6,
-            ),
+            side: BorderSide(color: scheme.surfaceContainerLow, width: .6),
           ),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            backgroundColor: scheme.onSurface.withValues(alpha: .05),
+            backgroundColor: scheme.surfaceContainerLow,
             side: BorderSide.none,
           ),
         ),
@@ -773,12 +832,12 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             backgroundColor: WidgetStateProperty.resolveWith(
               (s) => s.contains(WidgetState.selected)
                   ? (dark ? Colors.white : Colors.black)
-                  : scheme.onSurface.withValues(alpha: .05),
+                  : scheme.surfaceContainerLow,
             ),
           ),
         ),
         floatingActionButtonTheme: const FloatingActionButtonThemeData(
-          backgroundColor: Colors.black,
+          backgroundColor: blue,
           foregroundColor: Colors.white,
           elevation: 0,
           focusElevation: 0,
@@ -806,12 +865,12 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         scaffoldBackgroundColor: dark ? Colors.black : Colors.white,
         chipTheme: ChipThemeData(
           side: BorderSide.none,
-          backgroundColor: day.surfaceContainerLow,
-          labelStyle: TextStyle(color: day.onSurface),
+          backgroundColor: scheme.surfaceContainerLow,
+          labelStyle: TextStyle(color: scheme.onSurface),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: dark ? Colors.black : const Color(0xfff1f3f6),
+          fillColor: scheme.surfaceContainerLow,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(9),
             borderSide: BorderSide.none,
@@ -835,19 +894,6 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           key: homePage,
           builder: (ctx) => profile == null
               ? login(ctx)
-              : notifiedRequest != null &&
-                    profile!['force_password_change'] != true
-              ? PopScope(
-                  canPop: false,
-                  onPopInvokedWithResult: (popped, _) {
-                    if (!popped) updateHome(() => notifiedRequest = null);
-                  },
-                  child: RequestDetail(
-                    api: api,
-                    id: notifiedRequest!,
-                    close: () => updateHome(() => notifiedRequest = null),
-                  ),
-                )
               : profile!['force_password_change'] == true
               ? account(ctx)
               : Overview(
@@ -1082,27 +1128,28 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       profile = await loadProfile();
       unawaited(restorePush());
       updateHome(() {});
+      startSync();
     } catch (e) {
       toastError(e.toString());
     }
   }
 
   Widget preferenceToggle(
+    String title,
     bool value,
     IconData first,
     IconData second,
     String firstLabel,
     String secondLabel,
     ValueChanged<bool> change,
-  ) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(value ? first : second, size: 19),
-      const SizedBox(width: 6),
-      Text(value ? firstLabel : secondLabel),
-      const SizedBox(width: 8),
-      GlassSwitch(value: value, onChanged: change),
-    ],
+  ) => MergeSemantics(
+    child: ListTile(
+      title: Text(title),
+      subtitle: Text(value ? firstLabel : secondLabel),
+      leading: Icon(value ? first : second, size: 20),
+      trailing: GlassSwitch(value: value, onChanged: change),
+      onTap: () => change(!value),
+    ),
   );
 
   Widget account(BuildContext context) {
@@ -1112,9 +1159,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: Theme.of(
-            context,
-          ).colorScheme.onSurface.withValues(alpha: .055),
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(14),
         ),
         child: Icon(icon, color: dark ? const Color(0xff96bfff) : blue),
@@ -1128,7 +1173,9 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     );
     return Scaffold(
       body: ListView(
-        padding: EdgeInsets.zero,
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewPaddingOf(context).bottom + 86,
+        ),
         children: [
           Container(
             width: double.infinity,
@@ -1212,43 +1259,29 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                 builder: (ctx, update) {
                   final ar = Localizations.localeOf(ctx).languageCode == 'ar';
                   final night = Theme.of(ctx).brightness == Brightness.dark;
-                  return Padding(
-                    padding: EdgeInsets.only(
-                      bottom: MediaQuery.paddingOf(ctx).bottom + 48,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ListTile(
-                          title: Text(ar ? 'اللغة' : 'Language'),
-                          trailing: preferenceToggle(
-                            ar,
-                            Icons.translate,
-                            Icons.language,
-                            'العربية',
-                            'English',
-                            (v) async {
-                              await preferences(language: v ? 'ar' : 'en');
-                              if (ctx.mounted) update(() {});
-                            },
-                          ),
-                        ),
-                        ListTile(
-                          title: Text(ar ? 'المظهر' : 'Appearance'),
-                          trailing: preferenceToggle(
-                            night,
-                            Icons.dark_mode_outlined,
-                            Icons.light_mode_outlined,
-                            ar ? 'داكن' : 'Dark',
-                            ar ? 'فاتح' : 'Light',
-                            (v) async {
-                              await preferences(night: v);
-                              if (ctx.mounted) update(() {});
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
+                  return ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    children: [
+                      preferenceToggle(
+                        ar ? 'اللغة' : 'Language',
+                        ar,
+                        Icons.translate,
+                        Icons.language,
+                        'العربية',
+                        'English',
+                        (v) => preferences(language: v ? 'ar' : 'en'),
+                      ),
+                      preferenceToggle(
+                        ar ? 'المظهر' : 'Appearance',
+                        night,
+                        Icons.dark_mode_outlined,
+                        Icons.light_mode_outlined,
+                        ar ? 'داكن' : 'Dark',
+                        ar ? 'فاتح' : 'Light',
+                        (v) => preferences(night: v),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -1283,8 +1316,20 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                             : ValueListenableBuilder(
                                 valueListenable: pushState,
                                 builder: (ctx, state, _) => GlassSwitchListTile(
-                                  title: Text(
-                                    t('إشعارات الجهاز', 'Push notifications'),
+                                  title: ValueListenableBuilder<bool>(
+                                    valueListenable: devicePush.pending,
+                                    builder: (context, pending, _) => Text(
+                                      t(
+                                            'إشعارات الجهاز',
+                                            'Push notifications',
+                                          ) +
+                                          (pending
+                                              ? t(
+                                                  ' • بانتظار المزامنة',
+                                                  ' • Pending sync',
+                                                )
+                                              : ''),
+                                    ),
                                   ),
                                   value: state.enabled,
                                   onChanged: state.busy ? null : togglePush,

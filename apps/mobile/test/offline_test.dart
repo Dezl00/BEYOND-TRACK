@@ -25,10 +25,13 @@ class OfflineApi extends TrackApi {
 
 void main() {
   test(
-    'offline inbox can open before receiving its first notification',
+    'offline inbox reports missing data instead of a false empty result',
     () async {
       final api = OfflineApi()..session = 'one';
-      expect((await api.page('/api/v1/pages/notifications'))['items'], isEmpty);
+      await expectLater(
+        api.page('/api/v1/pages/notifications'),
+        throwsA(isA<ApiFailure>()),
+      );
     },
   );
 

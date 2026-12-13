@@ -1,4 +1,5 @@
 import 'option_sheet.dart';
+import 'date_filters.dart';
 import 'document_tools.dart';
 import 'track_widgets.dart';
 import 'catalog_controls.dart';
@@ -91,7 +92,12 @@ class SectionDirectory extends StatelessWidget {
       profile,
     ).where((k) => !['settings', 'notifications'].contains(k)).toList();
     return GridView.builder(
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.fromLTRB(
+        14,
+        14,
+        14,
+        MediaQuery.viewPaddingOf(context).bottom + 86,
+      ),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 152,
         crossAxisSpacing: 8,
@@ -106,7 +112,7 @@ class SectionDirectory extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             side: BorderSide(
               width: .6,
-              color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: .15),
+              color: Theme.of(ctx).colorScheme.surfaceContainerLow,
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -137,185 +143,6 @@ class SectionDirectory extends StatelessWidget {
   }
 }
 
-class _NotificationDateFilterSheet extends StatefulWidget {
-  const _NotificationDateFilterSheet({
-    required this.arabic,
-    required this.preset,
-    required this.dates,
-    required this.title,
-    required this.allLabel,
-  });
-  final bool arabic;
-  final String preset, title, allLabel;
-  final DateTimeRange? dates;
-  @override
-  State<_NotificationDateFilterSheet> createState() =>
-      _NotificationDateFilterSheetState();
-}
-
-class _NotificationDateFilterSheetState
-    extends State<_NotificationDateFilterSheet> {
-  late String preset = widget.preset;
-  DateTime get today {
-    final now = DateTime.now().toUtc().add(const Duration(hours: 3));
-    return DateTime(now.year, now.month, now.day);
-  }
-
-  late DateTime from =
-      widget.dates?.start ?? today.subtract(const Duration(days: 6));
-  late DateTime to = widget.dates?.end ?? today;
-  String t(String ar, String en) => widget.arabic ? ar : en;
-  ({String preset, DateTimeRange? dates}) result(String value) {
-    final end = today;
-    return switch (value) {
-      'today' => (preset: value, dates: DateTimeRange(start: end, end: end)),
-      'week' => (
-        preset: value,
-        dates: DateTimeRange(
-          start: end.subtract(const Duration(days: 6)),
-          end: end,
-        ),
-      ),
-      'month' => (
-        preset: value,
-        dates: DateTimeRange(
-          start: end.subtract(const Duration(days: 29)),
-          end: end,
-        ),
-      ),
-      'custom' => (preset: value, dates: DateTimeRange(start: from, end: to)),
-      _ => (preset: 'all', dates: null),
-    };
-  }
-
-  Future<void> choose(bool start) async {
-    final date = await selectWheelDate(
-      context,
-      initialDate: start ? from : to,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2200),
-      arabic: widget.arabic,
-    );
-    if (date == null || !mounted) return;
-    setState(() {
-      if (start) {
-        from = date;
-        if (from.isAfter(to)) to = from;
-      } else {
-        to = date;
-        if (to.isBefore(from)) from = to;
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final options = <(String, String)>[
-      ('all', widget.allLabel),
-      ('today', t('اليوم', 'Today')),
-      ('week', t('آخر أسبوع', 'Last 7 days')),
-      ('month', t('آخر شهر', 'Last 30 days')),
-      ('custom', t('فترة مخصصة', 'Custom range')),
-    ];
-    return Material(
-      color: trackSurface(context),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .70,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final option in options)
-                    ListTile(
-                      leading: Icon(
-                        preset == option.$1
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                      ),
-                      title: Text(option.$2),
-                      onTap: () => setState(() => preset = option.$1),
-                    ),
-                  if (preset == 'custom') ...[
-                    ListTile(
-                      title: Text(t('من', 'From')),
-                      subtitle: Text(
-                        displayDate(
-                          context,
-                          from.toIso8601String().split('T').first,
-                        ),
-                      ),
-                      onTap: () => choose(true),
-                    ),
-                    ListTile(
-                      title: Text(t('إلى', 'To')),
-                      subtitle: Text(
-                        displayDate(
-                          context,
-                          to.toIso8601String().split('T').first,
-                        ),
-                      ),
-                      onTap: () => choose(false),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => setState(() {
-                        preset = 'all';
-                        from = today;
-                        to = today;
-                      }),
-                      child: Text(t('إعادة ضبط', 'Reset')),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(context, result(preset)),
-                      child: Text(t('تطبيق', 'Apply')),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class SectionPage extends StatefulWidget {
   const SectionPage({
     super.key,
@@ -333,7 +160,12 @@ class SectionPage extends StatefulWidget {
   State<SectionPage> createState() => _SectionPageState();
 }
 
-class _SectionPageState extends State<SectionPage> {
+class _SectionPageState extends State<SectionPage>
+    with PeriodRefresh<SectionPage> {
+  @override
+  String get period => notificationDatePreset;
+  @override
+  void reloadPeriod() => load(force: true);
   final rows = <Map>[];
   Map summary = const {};
   Map<String, Map> catalogFilters = {};
@@ -349,7 +181,9 @@ class _SectionPageState extends State<SectionPage> {
     'units',
     'audit',
   ].contains(keyName);
-  DateTimeRange? notificationDates;
+  DateTimeRange? _customDates;
+  DateTimeRange? get notificationDates =>
+      dateRangeFor(notificationDatePreset, _customDates);
   String notificationDatePreset = 'all';
   bool markingAllRead = false;
   int? statusFilter;
@@ -406,7 +240,7 @@ class _SectionPageState extends State<SectionPage> {
     final selected =
         await showTrackSheet<({String preset, DateTimeRange? dates})>(
           context,
-          _NotificationDateFilterSheet(
+          TrackDateSheet(
             arabic: widget.api.locale == 'ar',
             preset: notificationDatePreset,
             dates: notificationDates,
@@ -424,12 +258,12 @@ class _SectionPageState extends State<SectionPage> {
                 ? t('كل الفترات', 'All time')
                 : t('كل التواريخ', 'Any date'),
           ),
-          height: .70,
+          height: MediaQuery.textScalerOf(context).scale(14) > 18 ? 0.9 : 0.70,
         );
     if (selected == null || !mounted) return;
     setState(() {
       notificationDatePreset = selected.preset;
-      notificationDates = selected.dates;
+      _customDates = selected.preset == 'custom' ? selected.dates : null;
       rows.clear();
       next = null;
     });
@@ -688,8 +522,12 @@ class _SectionPageState extends State<SectionPage> {
                       if (canDeleteRow(row))
                         TextButton(
                           style: TextButton.styleFrom(
-                            backgroundColor: const Color(0xffffe8e8),
-                            foregroundColor: const Color(0xffa52727),
+                            backgroundColor: Theme.of(
+                              context,
+                            ).colorScheme.errorContainer,
+                            foregroundColor: Theme.of(
+                              context,
+                            ).colorScheme.onErrorContainer,
                           ),
                           onPressed: () async {
                             await remove(row);
@@ -1050,65 +888,69 @@ class _SectionPageState extends State<SectionPage> {
         ),
       ),
     );
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: DataTable(
-        columnSpacing: 14,
-        horizontalMargin: 8,
-        dataRowMinHeight: 42,
-        dataRowMaxHeight: 54,
-        headingRowHeight: 36,
-        headingRowColor: WidgetStatePropertyAll(
-          Theme.of(context).colorScheme.onSurface.withValues(alpha: .05),
-        ),
-        columns: [for (final label in columns) DataColumn(label: Text(label))],
-        rows: [
-          for (final row in rows)
-            DataRow(
-              cells: [
-                if (project)
-                  DataCell(Text(row['name']), onTap: () => select(row))
-                else
-                  cell(row['name']),
-                DataCell(
-                  GlassSwitch(
-                    value:
-                        pendingActivation[row['id']] ??
-                        (project
-                            ? row['archived'] != true
-                            : row['active'] == true),
-                    onChanged: edit ? (v) => setRowActive(row, v) : null,
-                  ),
-                ),
-                if (edit || canDelete)
+    return BackSwipeExclusion(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          columnSpacing: 14,
+          horizontalMargin: 8,
+          dataRowMinHeight: 42,
+          dataRowMaxHeight: 54,
+          headingRowHeight: 36,
+          headingRowColor: WidgetStatePropertyAll(
+            Theme.of(context).colorScheme.surfaceContainerLow,
+          ),
+          columns: [
+            for (final label in columns) DataColumn(label: Text(label)),
+          ],
+          rows: [
+            for (final row in rows)
+              DataRow(
+                cells: [
+                  if (project)
+                    DataCell(Text(row['name']), onTap: () => select(row))
+                  else
+                    cell(row['name']),
                   DataCell(
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (edit)
-                          IconButton(
-                            tooltip: t('تعديل', 'Edit'),
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            onPressed: () => editResource(row),
-                          ),
-                        if (canDelete)
-                          IconButton(
-                            tooltip: t('حذف', 'Delete'),
-                            icon: const Icon(Icons.delete_outline, size: 18),
-                            onPressed: () => remove(row),
-                          ),
-                      ],
+                    GlassSwitch(
+                      value:
+                          pendingActivation[row['id']] ??
+                          (project
+                              ? row['archived'] != true
+                              : row['active'] == true),
+                      onChanged: edit ? (v) => setRowActive(row, v) : null,
                     ),
                   ),
-                if (!units) cell(row['code']),
-                if (project) cell(row['location']),
-                if (boq) cell(row['parent_name']),
-                if (keyName == 'materials') cell(row['boq_name']),
-                if (!project && !units) cell(quantityText(row['quantity'])),
-                if (!project) cell(units ? row['symbol'] : row['unit_name']),
-              ],
-            ),
-        ],
+                  if (edit || canDelete)
+                    DataCell(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (edit)
+                            IconButton(
+                              tooltip: t('تعديل', 'Edit'),
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              onPressed: () => editResource(row),
+                            ),
+                          if (canDelete)
+                            IconButton(
+                              tooltip: t('حذف', 'Delete'),
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              onPressed: () => remove(row),
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (!units) cell(row['code']),
+                  if (project) cell(row['location']),
+                  if (boq) cell(row['parent_name']),
+                  if (keyName == 'materials') cell(row['boq_name']),
+                  if (!project && !units) cell(quantityText(row['quantity'])),
+                  if (!project) cell(units ? row['symbol'] : row['unit_name']),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1287,31 +1129,21 @@ class _SectionPageState extends State<SectionPage> {
         minimumSize: const Size(48, 44),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         foregroundColor: scheme.onSurface,
-        backgroundColor: active
-            ? scheme.primary.withValues(alpha: .11)
-            : scheme.surfaceContainerLow,
+        backgroundColor: scheme.surfaceContainerLow,
         side: BorderSide(
-          color: active
-              ? scheme.primary.withValues(alpha: .38)
-              : scheme.outlineVariant,
+          color: active ? scheme.primary : scheme.outlineVariant,
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
       ),
     );
   }
 
-  String get dateFilterLabel {
-    if (notificationDates != null) {
-      return '${displayDate(context, notificationDates!.start.toIso8601String().split('T').first)} – '
-          '${displayDate(context, notificationDates!.end.toIso8601String().split('T').first)}';
-    }
-    return switch (notificationDatePreset) {
-      'today' => t('اليوم', 'Today'),
-      'week' => t('آخر 7 أيام', 'Last 7 days'),
-      'month' => t('آخر 30 يومًا', 'Last 30 days'),
-      _ => t('التاريخ', 'Date'),
-    };
-  }
+  Widget periodButton() => PeriodButton(
+    arabic: widget.api.locale == 'ar',
+    preset: period,
+    dates: notificationDates,
+    onPressed: chooseNotificationDates,
+  );
 
   Future<void> chooseAuditUser() async {
     final result = await showTrackSheet<List<Map>>(
@@ -1427,11 +1259,7 @@ class _SectionPageState extends State<SectionPage> {
     spacing: 8,
     runSpacing: 6,
     children: [
-      filterButton(
-        dateFilterLabel,
-        notificationDatePreset != 'all',
-        chooseNotificationDates,
-      ),
+      periodButton(),
       filterButton(
         t(
           'البنود ${selections['items']?.length ?? 0}',
@@ -1498,53 +1326,52 @@ class _SectionPageState extends State<SectionPage> {
         auditEntity != null,
         () => chooseAuditValue(action: false),
       ),
-      filterButton(
-        dateFilterLabel,
-        notificationDatePreset != 'all',
-        chooseNotificationDates,
-      ),
+      periodButton(),
     ],
   );
 
-  Widget filterChip(String key, String label, String resource, {int? level}) =>
-      Expanded(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(end: 5),
-          child: TextButton(
-            style: TextButton.styleFrom(
-              backgroundColor: selections[key]?.isNotEmpty == true
-                  ? Theme.of(context).colorScheme.primary.withValues(alpha: .12)
-                  : Theme.of(context).colorScheme.surfaceContainerLow,
-              foregroundColor: Theme.of(context).colorScheme.onSurface,
-              minimumSize: const Size(0, 44),
-              padding: const EdgeInsets.symmetric(horizontal: 7),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+  Widget filterChip(
+    String key,
+    String label,
+    String resource, {
+    int? level,
+  }) => Expanded(
+    child: Padding(
+      padding: const EdgeInsetsDirectional.only(end: 5),
+      child: TextButton(
+        style: TextButton.styleFrom(
+          side: selections[key]?.isNotEmpty == true
+              ? BorderSide(color: Theme.of(context).colorScheme.primary)
+              : null,
+          backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
+          foregroundColor: Theme.of(context).colorScheme.onSurface,
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 7),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+        onPressed: () => chooseFilter(key, label, resource, level: level),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.tune_outlined, size: 15),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label +
+                    (selections[key]?.isNotEmpty == true
+                        ? ' · ' + selections[key]!.length.toString()
+                        : ''),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12),
               ),
             ),
-            onPressed: () => chooseFilter(key, label, resource, level: level),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.tune_outlined, size: 15),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    label +
-                        (selections[key]?.isNotEmpty == true
-                            ? ' · ' + selections[key]!.length.toString()
-                            : ''),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
-              ],
-            ),
-          ),
+            const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
+          ],
         ),
-      );
+      ),
+    ),
+  );
   Widget directoryRow(Map row) => Column(
     children: [
       InkWell(
@@ -1599,9 +1426,7 @@ class _SectionPageState extends State<SectionPage> {
       Divider(
         height: 1,
         thickness: .5,
-        color: Theme.of(
-          context,
-        ).colorScheme.outlineVariant.withValues(alpha: .6),
+        color: Theme.of(context).colorScheme.outlineVariant,
       ),
     ],
   );
@@ -1641,81 +1466,16 @@ class _SectionPageState extends State<SectionPage> {
           child: Column(
             children: [
               if (keyName == 'notifications')
-                Row(
-                  children: [
-                    Expanded(
-                      child: LiveSearch(
-                        key: ValueKey('search:$keyName'),
-                        initialQuery: query,
-                        label: t('بحث', 'Search'),
-                        typed: searchTyped,
-                        changed: searchChanged,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 104,
-                      child: Material(
-                        color: notificationDatePreset == 'all'
-                            ? Theme.of(context).colorScheme.surfaceContainerLow
-                            : Theme.of(
-                                context,
-                              ).colorScheme.primary.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(8),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: chooseNotificationDates,
-                          child: SizedBox(
-                            height: 44,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.calendar_today_outlined,
-                                    size: 15,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      switch (notificationDatePreset) {
-                                        'today' => t('اليوم', 'Today'),
-                                        'week' => t('آخر أسبوع', 'Last 7 days'),
-                                        'month' => t('آخر شهر', 'Last 30 days'),
-                                        'custom' => t('مخصص', 'Custom'),
-                                        _ => t('التاريخ', 'Date'),
-                                      },
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                  Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 16,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                SearchAndDate(
+                  custom: period == 'custom',
+                  button: periodButton(),
+                  search: LiveSearch(
+                    key: ValueKey('search:$keyName'),
+                    initialQuery: query,
+                    label: t('بحث', 'Search'),
+                    typed: searchTyped,
+                    changed: searchChanged,
+                  ),
                 ),
               if (keyName != 'notifications')
                 LiveSearch(
@@ -1952,7 +1712,7 @@ Future<void> openRequestDetail(
   await Navigator.of(context).push(
     trackPageRoute(
       context,
-      builder: (_) => RequestDetail(api: api, id: id),
+      builder: (_) => RequestDetail(key: ValueKey(id), api: api, id: id),
     ),
   );
 }
@@ -1975,6 +1735,20 @@ class RequestDetail extends StatefulWidget {
 
 class _RequestDetailState extends State<RequestDetail> {
   late Future<Map<String, dynamic>> record = fetch();
+  @override
+  void didUpdateWidget(RequestDetail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id || oldWidget.api != widget.api) {
+      olderEvents.clear();
+      olderCursor = null;
+      loadedHistory = false;
+      showAllHistory = false;
+      loadingHistory = false;
+      historyVersion++;
+      record = fetch();
+    }
+  }
+
   bool submitting = false;
   final olderEvents = <Map>[];
   String? olderCursor;
@@ -2011,9 +1785,13 @@ class _RequestDetailState extends State<RequestDetail> {
     '',
   );
   String get path => '/requests/${widget.id}';
-  Future<Map<String, dynamic>> fetch({bool force = false}) async {
+  Future<Map<String, dynamic>> fetch() async {
     try {
-      return await widget.api.page('/api$path', force: force);
+      final requestedId = widget.id;
+      final result = await widget.api.page('/api$path', force: true);
+      if (result['id'] != null && result['id'] != requestedId)
+        throw StateError('Request changed');
+      return result;
     } catch (e) {
       if (mounted) TrackToast.error(context, e.toString());
       rethrow;
@@ -2027,7 +1805,7 @@ class _RequestDetailState extends State<RequestDetail> {
     showAllHistory = false;
     historyVersion++;
     loadingHistory = false;
-    record = fetch(force: true);
+    record = fetch();
   });
   Future<void> transition(
     Map request,
@@ -2075,7 +1853,11 @@ class _RequestDetailState extends State<RequestDetail> {
         ),
       ),
     );
-    if (confirmed != true || !mounted || submitting) return;
+    if (confirmed != true ||
+        !mounted ||
+        submitting ||
+        request['id'] != widget.id)
+      return;
     setState(() => submitting = true);
     try {
       final sent = await widget.api.sendOrQueue({
@@ -2106,7 +1888,7 @@ class _RequestDetailState extends State<RequestDetail> {
           showAllHistory = false;
           historyVersion++;
           loadingHistory = false;
-          record = fetch(force: true);
+          record = fetch();
         });
     }
   }
@@ -2142,9 +1924,7 @@ class _RequestDetailState extends State<RequestDetail> {
   }) {
     return TextButton(
       style: TextButton.styleFrom(
-        backgroundColor: Theme.of(
-          context,
-        ).colorScheme.onSurface.withValues(alpha: .07),
+        backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
         foregroundColor: Theme.of(context).colorScheme.onSurface,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         minimumSize: const Size(0, 40),
@@ -2239,10 +2019,7 @@ class _RequestDetailState extends State<RequestDetail> {
           ? null
           : BoxDecoration(
               border: Border(
-                bottom: BorderSide(
-                  color: scheme.outlineVariant.withValues(alpha: .55),
-                  width: .55,
-                ),
+                bottom: BorderSide(color: scheme.outlineVariant, width: .55),
               ),
             ),
       child: Row(
@@ -2276,10 +2053,7 @@ class _RequestDetailState extends State<RequestDetail> {
     return TableRow(
       decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: .42),
-            width: .55,
-          ),
+          bottom: BorderSide(color: scheme.outlineVariant, width: .55),
         ),
       ),
       children: [
@@ -2404,9 +2178,7 @@ class _RequestDetailState extends State<RequestDetail> {
         color: trackSurface(context),
         border: Border(
           top: BorderSide(
-            color: Theme.of(
-              context,
-            ).colorScheme.outlineVariant.withValues(alpha: .55),
+            color: Theme.of(context).colorScheme.outlineVariant,
             width: .6,
           ),
         ),
@@ -2426,8 +2198,12 @@ class _RequestDetailState extends State<RequestDetail> {
                       width: double.infinity,
                       child: FilledButton(
                         style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xffe8f0ff),
-                          foregroundColor: trackBlue,
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerLow,
+                          foregroundColor: Theme.of(
+                            context,
+                          ).colorScheme.primary,
                           minimumSize: const Size.fromHeight(48),
                         ),
                         onPressed: submitting
@@ -2530,9 +2306,11 @@ class _RequestDetailState extends State<RequestDetail> {
       preferredSize: const Size.fromHeight(72),
       child: FutureBuilder<Map<String, dynamic>>(
         future: record,
-        initialData: widget.api.snapshot('/api$path'),
+
         builder: (ctx, state) {
-          final request = state.data;
+          final request = state.connectionState == ConnectionState.done
+              ? state.data
+              : null;
           final number =
               request?['number']?.toString() ??
               t('تفاصيل الطلب', 'Request details');
@@ -2551,8 +2329,12 @@ class _RequestDetailState extends State<RequestDetail> {
     ),
     bottomNavigationBar: FutureBuilder<Map<String, dynamic>>(
       future: record,
-      initialData: widget.api.snapshot('/api$path'),
-      builder: (ctx, state) => state.hasData
+
+      builder: (ctx, state) =>
+          state.connectionState == ConnectionState.done &&
+              state.hasData &&
+              state.data?['_offline'] != true &&
+              state.data?['id'] == widget.id
           ? stickyActions(
               ctx,
               state.requireData,
@@ -2562,7 +2344,7 @@ class _RequestDetailState extends State<RequestDetail> {
     ),
     body: FutureBuilder<Map<String, dynamic>>(
       future: record,
-      initialData: widget.api.snapshot('/api$path'),
+
       builder: (ctx, s) {
         if (s.hasError)
           return Center(
@@ -2576,12 +2358,13 @@ class _RequestDetailState extends State<RequestDetail> {
               ],
             ),
           );
-        if (!s.hasData)
+        if (s.connectionState != ConnectionState.done || !s.hasData)
           return const Padding(
             padding: EdgeInsets.all(16),
             child: SkeletonCards(),
           );
-        final r = s.requireData, actions = r['actions'] as Map;
+        final r = s.requireData,
+            actions = r['_offline'] == true ? const {} : r['actions'] as Map;
         final history = [...(r['history']['items'] as List), ...olderEvents];
         final cursor = loadedHistory ? olderCursor : r['history']['next'];
         final visibleHistory = showAllHistory ? history : history.take(2);
@@ -2593,6 +2376,17 @@ class _RequestDetailState extends State<RequestDetail> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
+              if (r['_offline'] == true)
+                ListTile(
+                  leading: const Icon(Icons.cloud_off),
+                  title: Text(
+                    t(
+                      'نسخة محفوظة، اتصل لتحديث الطلب وتنفيذ الإجراءات',
+                      'Saved copy. Reconnect to refresh and use actions.',
+                    ),
+                  ),
+                  onTap: refresh,
+                ),
               Row(
                 children: [
                   SizedBox(
@@ -2635,7 +2429,7 @@ class _RequestDetailState extends State<RequestDetail> {
                         minWidth: 120,
                         maxWidth: 180,
                       ),
-                      color: const Color(0xffffe8e8),
+                      color: Theme.of(context).colorScheme.errorContainer,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
@@ -2653,7 +2447,11 @@ class _RequestDetailState extends State<RequestDetail> {
                           value: 8,
                           child: Text(
                             t('إلغاء الطلب', 'Cancel request'),
-                            style: const TextStyle(color: Color(0xffa52727)),
+                            style: TextStyle(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onErrorContainer,
+                            ),
                           ),
                         ),
                       ],
@@ -2711,9 +2509,7 @@ class _RequestDetailState extends State<RequestDetail> {
                 children: [
                   TableRow(
                     decoration: BoxDecoration(
-                      color: Theme.of(
-                        ctx,
-                      ).colorScheme.onSurface.withValues(alpha: .065),
+                      color: Theme.of(ctx).colorScheme.surfaceContainerLow,
                     ),
                     children: [
                       for (final v in [

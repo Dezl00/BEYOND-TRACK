@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
+import 'dart:math' show max;
 import 'package:native_glass_navbar/native_glass_navbar.dart';
 import 'package:flutter/material.dart';
 import 'api.dart';
@@ -29,7 +30,37 @@ class Overview extends StatefulWidget {
   State<Overview> createState() => _OverviewState();
 }
 
-class _OverviewState extends State<Overview> {
+class _OverviewState extends State<Overview>
+    with SingleTickerProviderStateMixin {
+  late final back = AnimationController(
+    vsync: this,
+    lowerBound: -1,
+    upperBound: 1,
+    value: 0,
+  );
+  bool returning = false;
+  Future<void> finishTab(bool commit) async {
+    final target = commit ? back.value.sign : 0.0;
+    returning = true;
+    try {
+      await back
+          .animateTo(
+            target,
+            duration: settleDuration((target - back.value).abs()),
+            curve: Curves.easeOutCubic,
+          )
+          .orCancel;
+      if (mounted && commit) select('home');
+    } on TickerCanceled {
+      return;
+    } finally {
+      if (mounted) {
+        back.value = 0;
+        returning = false;
+      }
+    }
+  }
+
   String active = 'home';
   final visited = {'home'};
   int generation = 0;
@@ -67,7 +98,7 @@ class _OverviewState extends State<Overview> {
     widget.api.changes.addListener(refreshHome);
     widget.queue?.addListener(queueChanged);
     refreshHome();
-    refreshUnread();
+    widget.api.inboxRevision.addListener(refreshUnread);
     warmRequests();
   }
 
@@ -165,11 +196,13 @@ class _OverviewState extends State<Overview> {
     unawaited(refreshUnread());
   }
 
+  int unreadGeneration = 0;
   Future<void> refreshUnread() async {
+    final revision = ++unreadGeneration;
     if (!navigation.contains('notifications')) return;
     try {
       final result = await widget.api.call('/api/live');
-      if (mounted)
+      if (mounted && revision == unreadGeneration)
         setState(() => unreadCount = (result['unread'] as num?)?.toInt() ?? 0);
     } catch (_) {
       /* Keep the last known count while offline. */
@@ -203,8 +236,10 @@ class _OverviewState extends State<Overview> {
 
   @override
   void dispose() {
+    back.dispose();
     widget.api.project.removeListener(projectChanged);
     widget.api.changes.removeListener(refreshHome);
+    widget.api.inboxRevision.removeListener(refreshUnread);
     widget.queue?.removeListener(queueChanged);
     super.dispose();
   }
@@ -243,22 +278,61 @@ class _OverviewState extends State<Overview> {
     if (key == 'notifications') refreshUnread();
   }
 
+  Future<void> recoverRequest(String id) async {
+    try {
+      final ok = await widget.queue!.recover(id);
+      if (!mounted) return;
+      if (ok) {
+        await createRequest();
+      } else {
+        TrackToast.info(
+          context,
+          t(
+            'أكمل المسودة الحالية قبل استرجاع الطلب',
+            'Finish your current draft before restoring this request',
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) TrackToast.error(context, e.toString());
+    }
+  }
+
+  String commandLabel(Object? value) => switch (value) {
+    'request' => t('طلب جديد', 'New request'),
+    'preferences' => t('تفضيلات الإشعارات', 'Notifications'),
+    'settings' => t('إعدادات النظام', 'System settings'),
+    'local-display' => t('المظهر واللغة', 'Appearance and language'),
+    _ => t('إجراء طلب', 'Request action'),
+  };
+  bool creatingRequest = false;
   Future<void> createRequest() async {
     final queue = widget.queue;
-    if (!canCreate || queue == null) return;
-    final sent = await openRequestForm(
-      context,
-      widget.api,
-      queue,
-      project,
-      widget.arabic,
-    );
+    if (!canCreate ||
+        queue == null ||
+        creatingRequest ||
+        !mounted ||
+        ModalRoute.of(context)?.isCurrent != true)
+      return;
+    creatingRequest = true;
+    bool? sent;
+    try {
+      sent = await openRequestForm(
+        context,
+        widget.api,
+        queue,
+        project,
+        widget.arabic,
+      );
+    } finally {
+      creatingRequest = false;
+    }
     if (!mounted || sent != true) return;
     final pending = await queue.items();
     if (mounted)
       TrackToast.success(
         context,
-        pending.isEmpty
+        !pending.any((row) => row['id'] == queue.lastSubmission)
             ? t('تم الإرسال', 'Submitted')
             : t('راجع قائمة الإرسال', 'Check submission queue'),
       );
@@ -269,8 +343,13 @@ class _OverviewState extends State<Overview> {
     final tab = navKey(active);
     final ios = Theme.of(context).platform == TargetPlatform.iOS;
     final selected = tabs.indexOf(tab);
+    const barHeight = 58.0;
+    final showAdd = canCreate && widget.queue != null;
     void selectIndex(int index) => select(tabs[index]);
     const blue = Color(0xff0759ea);
+    final tabInk = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xff92baff)
+        : blue;
     const symbols = {
       'home': 'house',
       'requests': 'doc.text',
@@ -289,166 +368,151 @@ class _OverviewState extends State<Overview> {
         if (!popped) select('home');
       },
       child: Scaffold(
-        appBar: active == 'account'
-            ? null
-            : TrackHeader(
-                api: widget.api,
-                home: active == 'home',
-                homeSummary: active == 'home' && hasStats ? homeStats() : null,
-                primary: true,
-                title: active == 'home'
-                    ? widget.profile['name']
-                    : (labels[active] ?? active),
-                account: () => select('account'),
-                onRequest: (id) => openRequestDetail(context, widget.api, id),
-                notifications: navigation.contains('notifications')
-                    ? () => open('notifications')
-                    : null,
-                unreadCount: unreadCount,
-              ),
         extendBody: ios,
+        primary: false,
         bottomNavigationBar: KeyedSubtree(
           key: const ValueKey('primaryNavigation'),
           child: ios
               ? SafeArea(
                   top: false,
-                  child: SizedBox(
-                    height: 70,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(13, 4, 13, 8),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 500),
+                  left: false,
+                  right: false,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal:
+                          13 +
+                          max(
+                            MediaQuery.paddingOf(context).left,
+                            MediaQuery.paddingOf(context).right,
+                          ),
+                      vertical: 6,
+                    ),
+                    child: Center(
+                      heightFactor: 1,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 500),
+                        child: Directionality(
+                          textDirection: widget.arabic
+                              ? TextDirection.rtl
+                              : TextDirection.ltr,
                           child: SizedBox(
-                            height: 58,
+                            key: const ValueKey('iosNavigationBar'),
                             width: double.infinity,
-                            child: Directionality(
-                              textDirection: widget.arabic
-                                  ? TextDirection.rtl
-                                  : TextDirection.ltr,
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  if (canCreate && widget.queue != null) ...[
-                                    GlassHeaderButton(
-                                      symbol: 'plus',
-                                      semanticLabel: widget.arabic
-                                          ? 'طلب جديد'
-                                          : 'New request',
-                                      onPressed: createRequest,
-                                      width: 49,
-                                      height: 49,
-                                    ),
-                                    const SizedBox(width: 5),
-                                  ],
-                                  Expanded(
-                                    child: SizedBox(
-                                      height: 58,
-                                      child: NativeGlassNavBar(
-                                        tabs: [
-                                          for (final key in tabs)
-                                            NativeGlassNavBarItem(
-                                              label: labels[key]!,
-                                              symbol: symbols[key]!,
-                                              selectedSymbol:
-                                                  '${symbols[key]!}.fill',
+                            height: barHeight,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (showAdd) ...[
+                                  GlassHeaderButton(
+                                    key: const ValueKey('iosAddRequest'),
+                                    symbol: 'plus',
+                                    width: barHeight,
+                                    height: barHeight,
+                                    semanticLabel: t('طلب جديد', 'New request'),
+                                    onPressed: createRequest,
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                Expanded(
+                                  child: NativeGlassNavBar(
+                                    tabs: [
+                                      for (final key in tabs)
+                                        NativeGlassNavBarItem(
+                                          label: labels[key]!,
+                                          symbol: symbols[key]!,
+                                          selectedSymbol:
+                                              '${symbols[key]!}.fill',
+                                        ),
+                                    ],
+                                    currentIndex: selected,
+                                    onTap: selectIndex,
+                                    tintColor: tabInk,
+                                    fallback: ClipRRect(
+                                      borderRadius: BorderRadius.circular(40),
+                                      child: BackdropFilter(
+                                        filter: ImageFilter.blur(
+                                          sigmaX: 14,
+                                          sigmaY: 14,
+                                        ),
+                                        child: Material(
+                                          shape: StadiumBorder(
+                                            side: BorderSide(
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.outlineVariant,
                                             ),
-                                        ],
-                                        currentIndex: selected,
-                                        onTap: selectIndex,
-                                        tintColor:
-                                            Theme.of(context).brightness ==
-                                                Brightness.dark
-                                            ? blue
-                                            : blue,
-                                        fallback: ClipRRect(
-                                          borderRadius: BorderRadius.circular(
-                                            40,
                                           ),
-                                          child: BackdropFilter(
-                                            filter: ImageFilter.blur(
-                                              sigmaX: 14,
-                                              sigmaY: 14,
-                                            ),
-                                            child: DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                color: Theme.of(context)
-                                                    .colorScheme
-                                                    .surface
-                                                    .withValues(alpha: .35),
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  for (final key in tabs)
-                                                    Expanded(
-                                                      child: Semantics(
-                                                        selected: key == tab,
-                                                        button: true,
-                                                        child: InkWell(
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                24,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .surface
+                                              .withValues(alpha: .72),
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              for (final key in tabs)
+                                                Expanded(
+                                                  child: Semantics(
+                                                    selected: key == tab,
+                                                    button: true,
+                                                    child: InkWell(
+                                                      key: ValueKey(
+                                                        'iosTab:$key',
+                                                      ),
+                                                      onTap: () => select(key),
+                                                      child: Center(
+                                                        child: FittedBox(
+                                                          fit: BoxFit.scaleDown,
+                                                          child: Column(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Icon(
+                                                                key == tab
+                                                                    ? icons[key]!
+                                                                          .$2
+                                                                    : icons[key]!
+                                                                          .$1,
+                                                                size: 20,
+                                                                color:
+                                                                    key == tab
+                                                                    ? tabInk
+                                                                    : Theme.of(
+                                                                        context,
+                                                                      ).colorScheme.onSurfaceVariant,
                                                               ),
-                                                          onTap: () =>
-                                                              select(key),
-                                                          child: SizedBox(
-                                                            height: 58,
-                                                            child: Column(
-                                                              mainAxisAlignment:
-                                                                  MainAxisAlignment
-                                                                      .center,
-                                                              children: [
-                                                                Icon(
-                                                                  key == tab
-                                                                      ? icons[key]!
-                                                                            .$2
-                                                                      : icons[key]!
-                                                                            .$1,
-                                                                  size: 19,
+                                                              const SizedBox(
+                                                                height: 2,
+                                                              ),
+                                                              Text(
+                                                                labels[key]!,
+                                                                maxLines: 1,
+                                                                style: TextStyle(
+                                                                  fontSize: 10,
                                                                   color:
                                                                       key == tab
-                                                                      ? blue
+                                                                      ? tabInk
                                                                       : Theme.of(
                                                                           context,
                                                                         ).colorScheme.onSurfaceVariant,
                                                                 ),
-                                                                const SizedBox(
-                                                                  height: 2,
-                                                                ),
-                                                                Text(
-                                                                  labels[key]!,
-                                                                  maxLines: 1,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .ellipsis,
-                                                                  style: TextStyle(
-                                                                    fontSize:
-                                                                        10,
-                                                                    color:
-                                                                        key ==
-                                                                            tab
-                                                                        ? blue
-                                                                        : Theme.of(
-                                                                            context,
-                                                                          ).colorScheme.onSurfaceVariant,
-                                                                  ),
-                                                                ),
-                                                              ],
-                                                            ),
+                                                              ),
+                                                            ],
                                                           ),
                                                         ),
                                                       ),
                                                     ),
-                                                ],
-                                              ),
-                                            ),
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -465,7 +529,9 @@ class _OverviewState extends State<Overview> {
                       margin: const EdgeInsets.fromLTRB(13, 4, 13, 8),
                       padding: const EdgeInsets.all(5),
                       decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xffd5dff1)),
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
                         borderRadius: BorderRadius.circular(27),
                       ),
                       child: Row(
@@ -528,34 +594,87 @@ class _OverviewState extends State<Overview> {
                 child: const Icon(Icons.add_rounded),
               )
             : null,
-        body: ClipRect(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              for (final key in visited)
-                Offstage(
-                  key: ValueKey(key),
-                  offstage: key != active,
-                  child: TickerMode(
-                    enabled: key == active,
-                    child: IgnorePointer(
-                      ignoring: key != active,
-                      child: pageBody(key),
+        body: BackDrag(
+          begin: () =>
+              ios &&
+              active != 'home' &&
+              !returning &&
+              ModalRoute.of(context)!.isCurrent,
+          update: (dx) => back.value = dx,
+          finish: finishTab,
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final key in visited)
+                  AnimatedBuilder(
+                    key: ValueKey(key),
+                    animation: back,
+                    child: TickerMode(
+                      enabled: key == active,
+                      child: IgnorePointer(
+                        ignoring: key != active,
+                        child: Scaffold(
+                          appBar: key == 'account'
+                              ? null
+                              : TrackHeader(
+                                  api: widget.api,
+                                  home: key == 'home',
+                                  homeSummary:
+                                      key == 'home' && hasStats && !compactHome
+                                      ? homeStats()
+                                      : null,
+                                  primary: true,
+                                  title: key == 'home'
+                                      ? widget.profile['name']
+                                      : (labels[key] ?? key),
+                                  account: () => select('account'),
+                                  onRequest: (id) => openRequestDetail(
+                                    context,
+                                    widget.api,
+                                    id,
+                                  ),
+                                  notifications:
+                                      navigation.contains('notifications')
+                                      ? () => open('notifications')
+                                      : null,
+                                  unreadCount: unreadCount,
+                                ),
+                          body: pageBody(key),
+                        ),
+                      ),
                     ),
+                    builder: (_, child) {
+                      final dx = back.value;
+                      final behind = key == 'home' && key != active && dx != 0;
+                      return Offstage(
+                        offstage: key != active && !behind,
+                        child: FractionalTranslation(
+                          translation: Offset(
+                            behind ? -.30 * dx.sign * (1 - dx.abs()) : dx,
+                            0,
+                          ),
+                          child: child,
+                        ),
+                      );
+                    },
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
+  bool get compactHome =>
+      MediaQuery.sizeOf(context).height < 620 ||
+      MediaQuery.textScalerOf(context).scale(14) > 18;
   Widget pageBody(String key) => switch (key) {
     'account' => widget.account,
     'sections' => _sectionsBody(),
     'requests' => RequestsList(
-      key: ValueKey('$project:${widget.arabic}'),
+      key: ValueKey(project),
       api: widget.api,
       project: project,
       active: active == 'requests',
@@ -572,9 +691,7 @@ class _OverviewState extends State<Overview> {
       arabic: widget.arabic,
       open: open,
     );
-    return active == 'sections'
-        ? child
-        : Offstage(offstage: true, child: child);
+    return child;
   }
 
   Widget homeStats() {
@@ -693,9 +810,14 @@ class _OverviewState extends State<Overview> {
             16,
             16,
             16,
-            MediaQuery.paddingOf(context).bottom + 104,
+            MediaQuery.paddingOf(context).bottom + 86,
           ),
           children: [
+            if (compactHome && hasStats)
+              ColoredBox(
+                color: Theme.of(context).appBarTheme.backgroundColor ?? blue,
+                child: homeStats(),
+              ),
             if (issue.isNotEmpty)
               Align(
                 alignment: AlignmentDirectional.centerEnd,
@@ -713,19 +835,68 @@ class _OverviewState extends State<Overview> {
                       ListTile(
                         leading: const Icon(Icons.sync),
                         title: Text(
+                          [
+                            commandLabel(row['command']),
+                            if (row['reference'] != null)
+                              row['reference'].toString(),
+                          ].join(' · '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
                           row['issue']?.toString() ??
                               t('بانتظار الإرسال', 'Waiting to send'),
                         ),
                         trailing: row['issue'] == null
                             ? null
-                            : IconButton(
-                                icon: const Icon(Icons.close),
-                                onPressed: () async {
-                                  await widget.queue!.discard(
-                                    row['id'] as String,
-                                  );
-                                  queueChanged();
-                                },
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (row['command'] == 'request' && canCreate)
+                                    IconButton(
+                                      tooltip: t(
+                                        'استرجاع كمسودة',
+                                        'Restore draft',
+                                      ),
+                                      icon: const Icon(Icons.restore),
+                                      onPressed: () =>
+                                          recoverRequest(row['id'] as String),
+                                    ),
+                                  IconButton(
+                                    tooltip: t('حذف', 'Discard'),
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () async {
+                                      final ok = await showDialog<bool>(
+                                        context: context,
+                                        builder: (c) => AlertDialog(
+                                          title: Text(
+                                            t(
+                                              'حذف العملية من الجهاز؟',
+                                              'Discard this queued change?',
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(c, false),
+                                              child: Text(t('إلغاء', 'Cancel')),
+                                            ),
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(c, true),
+                                              child: Text(t('حذف', 'Discard')),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (ok != true || !mounted) return;
+                                      await widget.queue!.discard(
+                                        row['id'] as String,
+                                      );
+                                      queueChanged();
+                                    },
+                                  ),
+                                ],
                               ),
                       ),
                   ],

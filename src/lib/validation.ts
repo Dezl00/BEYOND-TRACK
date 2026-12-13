@@ -338,7 +338,7 @@ export const settingsSchema = z
 export const preferencesSchema = z
   .object({
     theme: z.number().int().min(0).max(1).optional(),
-    otpEnabled: z.boolean(),
+    otpEnabled: z.boolean().optional(),
     preferences: z
       .array(
         z.object({
@@ -348,9 +348,10 @@ export const preferencesSchema = z
           whatsapp: z.boolean().default(true),
         }),
       )
-      .length(3),
+      .length(3).optional(),
   })
-  .refine((v) => new Set(v.preferences.map((p) => p.type)).size === 3);
+  .refine((v) => v.preferences !== undefined || v.otpEnabled !== undefined)
+  .refine((v) => !v.preferences || new Set(v.preferences.map((p) => p.type)).size === 3);
 export const passwordChangeSchema = z.object({
   current: z.string().min(1).max(100),
   password,

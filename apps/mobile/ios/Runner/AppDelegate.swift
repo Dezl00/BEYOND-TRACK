@@ -28,6 +28,12 @@ import UIKit
       }
     }
     switch call.method {
+    case "appearance":
+      let style: UIUserInterfaceStyle = (args["dark"] as? Bool ?? false) ? .dark : .light
+      for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+        for window in scene.windows where window.isKeyWindow { window.overrideUserInterfaceStyle = style }
+      }
+      result(nil)
     case "foregroundTone":
       guard let soundURL = Bundle.main.url(
         forResource: "track_notification",
@@ -72,6 +78,7 @@ import UIKit
       while let next = presenter.presentedViewController { presenter = next }
       let preview = OrderPDFPreview(html: html, name: title, arabic: args["rtl"] as? Bool == true, result: result)
       let nav = UINavigationController(rootViewController: preview)
+      nav.overrideUserInterfaceStyle = (args["dark"] as? Bool ?? false) ? .dark : .light
       nav.modalPresentationStyle = .fullScreen
       presenter.present(nav, animated: true)
     case "printDocument":
@@ -136,6 +143,7 @@ private final class OrderPDFPreview: UIViewController, WKNavigationDelegate {
   private let spinner = UIActivityIndicatorView(style: .medium)
   private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   private var file: URL?
+  private var finishing = false
 
   init(html: String, name: String, arabic: Bool, result: @escaping FlutterResult) {
     self.html = html
@@ -149,6 +157,9 @@ private final class OrderPDFPreview: UIViewController, WKNavigationDelegate {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .systemBackground
+    pdf.backgroundColor = .systemBackground
+    NotificationCenter.default.addObserver(self, selector: #selector(hidePreview),
+      name: UIApplication.didEnterBackgroundNotification, object: nil)
     navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
     // Keep the formatting view laid out at the printable width throughout pagination.
     web.frame = LandscapeRenderer().printableRect
@@ -215,7 +226,21 @@ private final class OrderPDFPreview: UIViewController, WKNavigationDelegate {
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed() }
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed() }
   private func failed() {
-    dismiss(animated: true) { self.result(FlutterError(code: "pdf_error", message: self.arabic ? "تعذر إعداد الملف" : "Unable to prepare PDF", details: nil)) }
+    finish(FlutterError(code: "pdf_error", message: arabic ? "تعذر إعداد الملف" : "Unable to prepare PDF", details: nil))
+  }
+  @objc private func hidePreview() {
+    navigationController?.view.isHidden = true
+    finish(nil, animated: false)
+  }
+  private func finish(_ error: FlutterError?, animated: Bool = true) {
+    guard !finishing else { return }
+    finishing = true
+    web.stopLoading()
+    guard let presenter = navigationController?.presentingViewController else {
+      result(error)
+      return
+    }
+    presenter.dismiss(animated: animated) { self.result(error) }
   }
   @objc private func save() {
     guard let file = file else { return }
@@ -227,6 +252,6 @@ private final class OrderPDFPreview: UIViewController, WKNavigationDelegate {
     sheet.popoverPresentationController?.barButtonItem = button
     present(sheet, animated: true)
   }
-  @objc private func close() { dismiss(animated: true) { self.result(nil) } }
+  @objc private func close() { finish(nil) }
   deinit { try? FileManager.default.removeItem(at: folder) }
 }

@@ -53,7 +53,7 @@ private func glassSurface() -> UIVisualEffectView {
   let effect: UIVisualEffect
   if #available(iOS 26.0, *) {
     let glass = UIGlassEffect(style: .regular)
-    glass.isInteractive = true
+    glass.isInteractive = false
     glass.tintColor = UIColor.systemGreen.withAlphaComponent(0.14)
     effect = glass
   } else {
@@ -84,6 +84,13 @@ private final class NativeGlassControlFactory: NSObject, FlutterPlatformViewFact
   }
 }
 
+private final class AccessibleSwitch: UISwitch {
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    bounds.insetBy(dx: min(0, (bounds.width - 58) / 2),
+                   dy: min(0, (bounds.height - 48) / 2)).contains(point)
+  }
+}
+
 private final class NativeGlassControl: NSObject, FlutterPlatformView {
   private let container: UIView
   private let channel: FlutterMethodChannel
@@ -102,24 +109,15 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
       surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       container.addSubview(surface)
     } else if kind == .toggle {
-      let control = UISwitch()
+      let control = AccessibleSwitch()
       control.onTintColor = .systemGreen
       control.semanticContentAttribute = (args as? [String: Any])?["rtl"] as? Bool == true ? .forceRightToLeft : .forceLeftToRight
       control.isOn = (args as? [String: Any])?["value"] as? Bool ?? false
       control.isEnabled = (args as? [String: Any])?["enabled"] as? Bool ?? true
       control.translatesAutoresizingMaskIntoConstraints = false
       control.addTarget(self, action: #selector(toggleChanged), for: .valueChanged)
-      let surface = glassSurface()
-      surface.translatesAutoresizingMaskIntoConstraints = false
-      surface.layer.cornerRadius = 16
-      surface.clipsToBounds = true
-      container.addSubview(surface)
       container.addSubview(control)
       NSLayoutConstraint.activate([
-        surface.centerXAnchor.constraint(equalTo: control.centerXAnchor),
-        surface.centerYAnchor.constraint(equalTo: control.centerYAnchor),
-        surface.widthAnchor.constraint(equalTo: control.widthAnchor, constant: 8),
-        surface.heightAnchor.constraint(equalTo: control.heightAnchor, constant: 6),
         control.centerXAnchor.constraint(equalTo: container.centerXAnchor),
         control.centerYAnchor.constraint(equalTo: container.centerYAnchor),
       ])
@@ -130,12 +128,17 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
       if #available(iOS 26.0, *) {
         appearance = .glass()
       } else {
-        appearance = .borderless()
+        appearance = .filled()
+        appearance.cornerStyle = .capsule
+        let dark = (args as? [String: Any])?["dark"] as? Bool ?? false
+        appearance.baseBackgroundColor = UIColor(white: dark ? 48.0/255 : 232.0/255, alpha: 1)
       }
       let options = args as? [String: Any] ?? [:]
       let symbol = options["symbol"] as? String ?? "plus"
       appearance.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium))
-      appearance.title = options["title"] as? String
+      if symbol == "plus" { appearance.cornerStyle = .capsule }
+      let title = options["title"] as? String ?? ""
+      appearance.title = title.isEmpty ? nil : title
       appearance.imagePlacement = symbol == "plus" ? .leading : .trailing
       appearance.baseForegroundColor = .label
       button.configuration = appearance
@@ -165,6 +168,9 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
         if let enabled = values["enabled"] as? Bool { self.toggle?.isEnabled = enabled }
         if let dark = values["dark"] as? Bool { self.container.overrideUserInterfaceStyle = dark ? .dark : .light }
         if let button = self.actionButton, var appearance = button.configuration {
+          if #unavailable(iOS 26.0), let dark = values["dark"] as? Bool {
+            appearance.baseBackgroundColor = UIColor(white: dark ? 48.0/255 : 232.0/255, alpha: 1)
+          }
           if let title = values["title"] as? String { appearance.title = title.isEmpty ? nil : title }
           if let symbol = values["symbol"] as? String {
             appearance.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium))

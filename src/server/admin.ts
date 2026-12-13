@@ -505,12 +505,12 @@ export async function savePreferences(
       sql`SELECT otp_required FROM settings WHERE id=1`,
       tx,
     );
-    if (global?.otp_required && !a.otp_exempt && !v.otpEnabled && !a.is_owner)
+    if (global?.otp_required && !a.otp_exempt && v.otpEnabled === false && !a.is_owner)
       throw new AppError("forbidden", 403);
     await tx.execute(
-      sql`UPDATE users SET theme=COALESCE(${v.theme ?? null}::smallint,theme),otp_enabled=${v.otpEnabled} WHERE id=${a.id}`,
+      sql`UPDATE users SET theme=COALESCE(${v.theme ?? null}::smallint,theme),otp_enabled=COALESCE(${v.otpEnabled ?? null}::boolean,otp_enabled) WHERE id=${a.id}`,
     );
-    for (const p of v.preferences) {
+    for (const p of v.preferences ?? []) {
       const policy = await one<{
         forced: boolean;
         in_app: boolean;
@@ -543,15 +543,14 @@ export async function savePreferences(
         },
         {
           theme: v.theme ?? a.theme,
-          otp_enabled: v.otpEnabled,
-          preferences: v.preferences
-            .map((p) => ({
+          otp_enabled: v.otpEnabled ?? a.otp_enabled,
+          preferences: v.preferences?.map((p) => ({
               type: p.type,
               in_app: p.inApp,
               email: p.email,
               whatsapp: p.whatsapp,
             }))
-            .sort((x, y) => x.type - y.type),
+            .sort((x, y) => x.type - y.type) ?? previousPreferences,
         },
       ),
     );

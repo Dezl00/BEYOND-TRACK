@@ -170,7 +170,9 @@ class _OptionSheetState extends State<OptionSheet> {
                       other
                           ? Icons.radio_button_checked
                           : Icons.radio_button_unchecked,
-                      color: other ? Colors.black : null,
+                      color: other
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
                     ),
                     title: Text(ar ? 'آخر' : 'Other'),
                     onTap: () => setState(() {

@@ -35,6 +35,7 @@ class NativeTabConfig {
 Map<String, Object?> createNativeTabBarParams({
   required Iterable<NativeTabConfig> tabs,
   required String? actionButtonSymbol,
+  String actionButtonLabel = '',
   required int selectedIndex,
   required bool isDark,
   required bool isRTL,
@@ -43,6 +44,7 @@ Map<String, Object?> createNativeTabBarParams({
   return {
     'tabs': tabs.map((tab) => tab.toMap()).toList(growable: false),
     'actionButtonSymbol': actionButtonSymbol,
+    'actionButtonLabel': actionButtonLabel,
     'selectedIndex': selectedIndex,
     'isDark': isDark,
     'isRTL': isRTL,

@@ -4,12 +4,7 @@ import 'track_widgets.dart';
 import 'section_labels.dart';
 import 'sections.dart' show sectionPath;
 
-typedef _DateFilter = ({String preset, DateTime? from, DateTime? to});
-
-DateTime _riyadhToday() {
-  final now = DateTime.now().toUtc().add(const Duration(hours: 3));
-  return DateTime(now.year, now.month, now.day);
-}
+import 'date_filters.dart';
 
 String _dateOnly(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-'
@@ -33,10 +28,17 @@ class RequestsList extends StatefulWidget {
   State<RequestsList> createState() => _RequestsListState();
 }
 
-class _RequestsListState extends State<RequestsList> {
+class _RequestsListState extends State<RequestsList>
+    with PeriodRefresh<RequestsList> {
+  @override
+  String get period => datePreset;
+  @override
+  void reloadPeriod() => load(reset: true, force: true);
+  bool retryReset = true;
   int? status;
   String datePreset = 'all';
-  DateTime? fromDate, toDate;
+  DateTimeRange? custom;
+  DateTimeRange? get dates => dateRangeFor(period, custom);
   List<int> statuses = List.generate(statusesEnglish.length, (i) => i);
   final rows = <Map>[];
   String query = '', error = '';
@@ -57,7 +59,8 @@ class _RequestsListState extends State<RequestsList> {
   @override
   void didUpdateWidget(RequestsList old) {
     super.didUpdateWidget(old);
-    if (!old.active && widget.active && (rows.isEmpty || next == null)) {
+    if (old.arabic != widget.arabic ||
+        (!old.active && widget.active && (rows.isEmpty || next == null))) {
       load(reset: true);
     }
   }
@@ -70,6 +73,8 @@ class _RequestsListState extends State<RequestsList> {
 
   Future<void> load({bool reset = false, bool force = false}) async {
     if (busy && !reset) return;
+    retryReset = reset;
+    final fromDate = dates?.start, toDate = dates?.end;
     final version = ++generation;
     final path = sectionPath(
       'requests',
@@ -77,8 +82,8 @@ class _RequestsListState extends State<RequestsList> {
       query: query,
       filters: {
         if (status != null) 'status': status.toString(),
-        if (fromDate != null) 'from': _dateOnly(fromDate!),
-        if (toDate != null) 'to': _dateOnly(toDate!),
+        if (fromDate != null) 'from': _dateOnly(fromDate),
+        if (toDate != null) 'to': _dateOnly(toDate),
       },
       cursor: reset ? null : next,
     );
@@ -127,76 +132,24 @@ class _RequestsListState extends State<RequestsList> {
   }
 
   Future<void> chooseDateFilter() async {
-    final result = await showModalBottomSheet<_DateFilter>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: .32),
-      builder: (_) => _RequestDateFilterSheet(
-        arabic: widget.arabic,
-        preset: datePreset,
-        from: fromDate,
-        to: toDate,
-      ),
-    );
-    if (result == null || !mounted) return;
+    final result =
+        await showTrackSheet<({String preset, DateTimeRange? dates})>(
+          context,
+          TrackDateSheet(
+            arabic: widget.arabic,
+            preset: period,
+            dates: dates,
+            title: t('فلترة الطلبات حسب التاريخ', 'Filter requests by date'),
+            allLabel: t('كل الطلبات', 'Any time'),
+          ),
+          height: MediaQuery.textScalerOf(context).scale(14) > 18 ? 0.9 : 0.70,
+        );
+    if (!mounted || result == null) return;
     setState(() {
       datePreset = result.preset;
-      fromDate = result.from;
-      toDate = result.to;
+      custom = period == 'custom' ? result.dates : null;
     });
     await load(reset: true, force: true);
-  }
-
-  Widget dateFilterButton(BuildContext context) {
-    final selected = datePreset != 'all';
-    final scheme = Theme.of(context).colorScheme;
-    final label = switch (datePreset) {
-      'today' => t('اليوم', 'Today'),
-      'week' => t('7 أيام', '7 days'),
-      'month' => t('30 يومًا', '30 days'),
-      'custom' => t('فترة مخصصة', 'Custom'),
-      _ => t('التاريخ', 'Date'),
-    };
-    return Tooltip(
-      message: t('فلترة حسب التاريخ', 'Filter by date'),
-      child: Material(
-        color: selected
-            ? scheme.primary.withValues(alpha: .12)
-            : scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: chooseDateFilter,
-          child: Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 9),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.calendar_today_outlined,
-                  size: 15,
-                  color: scheme.onSurface,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 12, color: scheme.onSurface),
-                ),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 16,
-                  color: scheme.onSurface,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   @override
@@ -206,23 +159,32 @@ class _RequestsListState extends State<RequestsList> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
         child: Column(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: LiveSearch(
-                    initialQuery: query,
-                    label: t('بحث', 'Search'),
-                    changed: (v) {
-                      query = v;
-                      rows.clear();
-                      next = null;
-                      load(reset: true);
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(width: 118, child: dateFilterButton(context)),
-              ],
+            SearchAndDate(
+              custom: period == 'custom',
+              search: LiveSearch(
+                initialQuery: query,
+                label: t('بحث', 'Search'),
+                typed: (v) {
+                  generation++;
+                  setState(() {
+                    query = v;
+                    rows.clear();
+                    next = null;
+                    busy = true;
+                    error = '';
+                  });
+                },
+                changed: (v) {
+                  query = v;
+                  load(reset: true);
+                },
+              ),
+              button: PeriodButton(
+                arabic: widget.arabic,
+                preset: period,
+                dates: dates,
+                onPressed: chooseDateFilter,
+              ),
             ),
             const SizedBox(height: 12),
             StatusTabs(
@@ -245,7 +207,12 @@ class _RequestsListState extends State<RequestsList> {
           onRefresh: () => load(reset: true, force: true),
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              MediaQuery.viewPaddingOf(context).bottom + 86,
+            ),
             children: [
               if (busy && rows.isEmpty) const SkeletonCards(),
               for (final item in rows)
@@ -256,12 +223,12 @@ class _RequestsListState extends State<RequestsList> {
                 ),
               if (!busy && error.isNotEmpty)
                 TextButton(
-                  onPressed: () => load(reset: rows.isEmpty),
+                  onPressed: () => load(reset: retryReset, force: true),
                   child: Text(t('إعادة المحاولة', 'Retry')),
                 ),
               if (!busy && rows.isEmpty && error.isEmpty)
                 Text(t('لا توجد طلبات', 'No requests')),
-              if (!busy && next != null)
+              if (!busy && error.isEmpty && next != null)
                 TextButton(
                   onPressed: load,
                   child: Text(t('عرض المزيد', 'Load more')),
@@ -297,10 +264,7 @@ class RequestListRow extends StatelessWidget {
         color: trackSurface(context),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
-          side: BorderSide(
-            color: scheme.onSurface.withValues(alpha: .14),
-            width: .6,
-          ),
+          side: BorderSide(color: scheme.surfaceContainerLow, width: .6),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -372,267 +336,4 @@ class RequestListRow extends StatelessWidget {
       ),
     );
   }
-}
-
-class _RequestDateFilterSheet extends StatefulWidget {
-  const _RequestDateFilterSheet({
-    required this.arabic,
-    required this.preset,
-    required this.from,
-    required this.to,
-  });
-  final bool arabic;
-  final String preset;
-  final DateTime? from, to;
-  @override
-  State<_RequestDateFilterSheet> createState() =>
-      _RequestDateFilterSheetState();
-}
-
-class _RequestDateFilterSheetState extends State<_RequestDateFilterSheet> {
-  late String preset = widget.preset;
-  late DateTime from =
-      widget.from ?? _riyadhToday().subtract(const Duration(days: 6));
-  late DateTime to = widget.to ?? _riyadhToday();
-  String t(String ar, String en) => widget.arabic ? ar : en;
-
-  static const presets = ['all', 'today', 'week', 'month', 'custom'];
-  _DateFilter resultFor(String value) {
-    final today = _riyadhToday();
-    return switch (value) {
-      'today' => (preset: value, from: today, to: today),
-      'week' => (
-        preset: value,
-        from: today.subtract(const Duration(days: 6)),
-        to: today,
-      ),
-      'month' => (
-        preset: value,
-        from: today.subtract(const Duration(days: 29)),
-        to: today,
-      ),
-      'custom' => (preset: value, from: from, to: to),
-      _ => (preset: 'all', from: null, to: null),
-    };
-  }
-
-  String label(String value) => switch (value) {
-    'all' => t('كل الطلبات', 'Any time'),
-    'today' => t('اليوم', 'Today'),
-    'week' => t('آخر 7 أيام', 'Last 7 days'),
-    'month' => t('آخر 30 يومًا', 'Last 30 days'),
-    _ => t('فترة مخصصة', 'Custom range'),
-  };
-
-  Future<void> choose(bool isStart) async {
-    final picked = await selectWheelDate(
-      context,
-      initialDate: isStart ? from : to,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2200),
-      arabic: widget.arabic,
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      if (isStart) {
-        from = DateTime(picked.year, picked.month, picked.day);
-        if (from.isAfter(to)) to = from;
-      } else {
-        to = DateTime(picked.year, picked.month, picked.day);
-        if (to.isBefore(from)) from = to;
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-      child: Material(
-        color: trackSurface(context),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .70,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 12, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        t(
-                          'فلترة الطلبات حسب التاريخ',
-                          'Filter requests by date',
-                        ),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-              ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  children: [
-                    for (final option in presets)
-                      _radioTile(
-                        context,
-                        title: label(option),
-                        selected: preset == option,
-                        onTap: () {
-                          setState(() => preset = option);
-                        },
-                      ),
-                    if (preset == 'custom') ...[
-                      _rangeTile(
-                        context,
-                        title: t('من', 'From'),
-                        date: displayDate(context, _dateOnly(from)),
-                        onTap: () => choose(true),
-                      ),
-                      _rangeTile(
-                        context,
-                        title: t('إلى', 'To'),
-                        date: displayDate(context, _dateOnly(to)),
-                        onTap: () => choose(false),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: theme.colorScheme.onSurface
-                              .withValues(alpha: .07),
-                          foregroundColor: theme.colorScheme.onSurface,
-                          side: BorderSide.none,
-                          minimumSize: const Size.fromHeight(48),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                        ),
-                        onPressed: () => setState(() {
-                          preset = 'all';
-                          from = _riyadhToday();
-                          to = _riyadhToday();
-                        }),
-                        child: Text(t('إعادة ضبط', 'Reset')),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: trackBlue,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size.fromHeight(48),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                        ),
-                        onPressed: () {
-                          Navigator.pop(context, resultFor(preset));
-                        },
-                        child: Text(t('تطبيق', 'Apply')),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(height: MediaQuery.paddingOf(context).bottom),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _radioTile(
-    BuildContext context, {
-    required String title,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Material(
-        color: selected
-            ? scheme.primary.withValues(alpha: .07)
-            : trackSurface(context),
-        borderRadius: BorderRadius.circular(13),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(13),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 46),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(
-                color: selected ? scheme.primary : scheme.outlineVariant,
-                width: selected ? 1.1 : .7,
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  selected
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 20,
-                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(title, style: const TextStyle(fontSize: 13)),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _rangeTile(
-    BuildContext context, {
-    required String title,
-    required String date,
-    required VoidCallback onTap,
-  }) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Material(
-      color: trackSurface(context),
-      borderRadius: BorderRadius.circular(12),
-      child: ListTile(
-        dense: true,
-        title: Text(title),
-        subtitle: Text(date),
-        trailing: const Icon(Icons.calendar_month_outlined),
-        onTap: onTap,
-        shape: RoundedRectangleBorder(
-          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
-    ),
-  );
 }

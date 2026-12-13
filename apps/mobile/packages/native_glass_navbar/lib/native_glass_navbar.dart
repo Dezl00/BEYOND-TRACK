@@ -38,7 +38,7 @@ class NativeGlassNavBarItem {
 
 /// Represents an action button in the [NativeGlassNavBar].
 ///
-/// It appears at the leading edge as a circular native action button.
+/// It shares the leading slot of the tab bar without changing selection.
 class TabBarActionButton {
   /// The SF Symbol name to use for the action button icon.
   final String symbol;
@@ -47,7 +47,12 @@ class TabBarActionButton {
   final VoidCallback onTap;
 
   /// Creates a new [TabBarActionButton].
-  const TabBarActionButton({required this.symbol, required this.onTap});
+  final String? label;
+  const TabBarActionButton({
+    required this.symbol,
+    required this.onTap,
+    this.label,
+  });
 }
 
 /// A widget that displays a native glass liquid navigation bar on iOS.
@@ -62,7 +67,7 @@ class NativeGlassNavBar extends StatefulWidget {
 
   /// An optional action button.
   ///
-  /// If provided, the action button appears to the right of the tabs as a circular floating button.
+  /// If provided, the action button uses the leading slot in the same glass surface as the tabs.
   final TabBarActionButton? actionButton;
 
   /// The index of the currently selected tab.
@@ -140,6 +145,7 @@ class _NativeGlassNavBarState extends State<NativeGlassNavBar> {
           )
           .toList(growable: false),
       actionButtonSymbol: widget.actionButton?.symbol ?? '',
+      actionButtonLabel: widget.actionButton?.label ?? '',
       selectedIndex: widget.currentIndex,
       isDark: Theme.of(context).brightness == Brightness.dark,
       isRTL: Directionality.of(context) == TextDirection.rtl,
@@ -178,9 +184,11 @@ class _NativeGlassNavBarState extends State<NativeGlassNavBar> {
   Widget build(BuildContext context) {
     return FutureBuilder<bool>(
       future: _supportLiquidGlassFuture,
+      initialData: LiquidGlassHelper.supported,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return widget.fallback ?? const SizedBox.shrink();
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const SizedBox(height: 58);
         }
 
         if (snapshot.data != true) {
@@ -199,9 +207,7 @@ class _NativeGlassNavBarState extends State<NativeGlassNavBar> {
           return const SizedBox.shrink();
         }
 
-        final bottomPadding = MediaQuery.of(context).padding.bottom;
-        // Standard tab bar height is 49. Add bottom padding for safe area.
-        final height = 49.0 + bottomPadding;
+        const height = 58.0;
         final params = _createParams();
 
         return SizedBox(
@@ -214,11 +220,14 @@ class _NativeGlassNavBarState extends State<NativeGlassNavBar> {
               Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
             },
             onPlatformViewCreated: (id) {
+              if (!mounted) return;
               _channel = MethodChannel('NativeTabBar_$id');
               _lastSentParams = params;
               _channel!.setMethodCallHandler((call) async {
                 if (call.method == 'valueChanged') {
                   final index = call.arguments['index'] as int;
+                  if (!mounted || index < 0 || index >= widget.tabs.length)
+                    return;
                   _lastSentParams = (_lastSentParams ?? _createParams())
                       .copyWith(selectedIndex: index);
                   widget.onTap(index);
@@ -228,6 +237,7 @@ class _NativeGlassNavBarState extends State<NativeGlassNavBar> {
                   widget.actionButton?.onTap();
                 }
               });
+              _updateNativeView();
             },
           ),
         );
@@ -240,6 +250,7 @@ class _NativeGlassNavBarParams {
   const _NativeGlassNavBarParams({
     required this.tabs,
     required this.actionButtonSymbol,
+    required this.actionButtonLabel,
     required this.selectedIndex,
     required this.isDark,
     required this.isRTL,
@@ -247,7 +258,7 @@ class _NativeGlassNavBarParams {
   });
 
   final List<NativeTabConfig> tabs;
-  final String actionButtonSymbol;
+  final String actionButtonSymbol, actionButtonLabel;
   final int selectedIndex;
   final bool isDark;
   final bool isRTL;
@@ -257,6 +268,7 @@ class _NativeGlassNavBarParams {
     return createNativeTabBarParams(
       tabs: tabs,
       actionButtonSymbol: actionButtonSymbol,
+      actionButtonLabel: actionButtonLabel,
       selectedIndex: selectedIndex,
       isDark: isDark,
       isRTL: isRTL,
@@ -268,6 +280,7 @@ class _NativeGlassNavBarParams {
     return _NativeGlassNavBarParams(
       tabs: tabs,
       actionButtonSymbol: actionButtonSymbol,
+      actionButtonLabel: actionButtonLabel,
       selectedIndex: selectedIndex ?? this.selectedIndex,
       isDark: isDark,
       isRTL: isRTL,
@@ -281,6 +294,7 @@ class _NativeGlassNavBarParams {
         other is _NativeGlassNavBarParams &&
             _tabListsEqual(tabs, other.tabs) &&
             actionButtonSymbol == other.actionButtonSymbol &&
+            actionButtonLabel == other.actionButtonLabel &&
             selectedIndex == other.selectedIndex &&
             isDark == other.isDark &&
             isRTL == other.isRTL &&
@@ -301,6 +315,7 @@ class _NativeGlassNavBarParams {
         ),
       ),
       actionButtonSymbol,
+      actionButtonLabel,
       selectedIndex,
       isDark,
       isRTL,

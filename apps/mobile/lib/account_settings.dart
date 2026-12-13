@@ -30,6 +30,7 @@ class _AccountSettingsState extends State<AccountSettings> {
   String t(String ar, String en) => widget.api.locale == 'ar' ? ar : en;
   bool busy = true, ready = false, otp = false;
   bool preferencesReady = false, systemDirty = false;
+  bool? originalOtp;
   String error = '', current = '';
   String? next;
   final sessions = <Map>[], policies = <Map<String, dynamic>>[];
@@ -46,18 +47,17 @@ class _AccountSettingsState extends State<AccountSettings> {
       error = '';
     });
     try {
-      Map? pending;
+      Map? pending, pendingSystem;
       try {
-        pending = await widget.api.pendingSettings?.call('preferences');
+        if (!security)
+          pending = await widget.api.pendingSettings?.call('preferences');
+        if (includeSystem)
+          pendingSystem = await widget.api.pendingSettings?.call('settings');
       } catch (_) {}
       Map? res, sec, sys;
       if (security) {
-        sec = await widget.api.page('/api/v1/pages/security');
-        try {
-          res = await widget.api.page('/api/v1/pages/notification-preferences');
-        } catch (e) {
-          error = e.toString();
-        }
+        sec = await widget.api.page('/api/v1/pages/security', force: true);
+        preferencesReady = true;
       } else {
         res = await widget.api.page('/api/v1/pages/notification-preferences');
         if (includeSystem) {
@@ -70,6 +70,13 @@ class _AccountSettingsState extends State<AccountSettings> {
       }
       if (!mounted) return;
       hydrate(res, sec, pending, sys);
+      if (pendingSystem != null && includeSystem) {
+        systemSettings = Map.of(pendingSystem);
+        final saved = systemSettings.remove('policies') as List;
+        systemPolicies
+          ..clear()
+          ..addAll(saved.cast<Map<String, dynamic>>());
+      }
     } catch (e) {
       error = e.toString();
       if (mounted && !(e is ApiFailure && e.status == 0))
@@ -98,6 +105,7 @@ class _AccountSettingsState extends State<AccountSettings> {
     }
     if (sec != null) {
       otp = sec['otpEnabled'];
+      originalOtp = otp;
       current = sec['current'];
       sessions
         ..clear()
@@ -113,7 +121,6 @@ class _AccountSettingsState extends State<AccountSettings> {
         if (override != null && !forced.contains(policy['type']))
           policy.addAll(Map<String, dynamic>.from(override));
       }
-      otp = pending['otpEnabled'] ?? otp;
     }
     ready = (security && sec != null) || (!security && res != null);
     if (sys != null && includeSystem) {
@@ -183,16 +190,43 @@ class _AccountSettingsState extends State<AccountSettings> {
         return;
       }
     }
+    if (security) {
+      await widget.api.call('/api/commands', {
+        'command': 'preferences',
+        'data': {'otpEnabled': otp},
+      });
+      if (mounted) Navigator.pop(context);
+      return;
+    }
     var systemSent = true;
-    if (includeSystem && systemDirty && systemSettings.isNotEmpty)
+    final savingSystem =
+        includeSystem && systemDirty && systemSettings.isNotEmpty;
+    if (savingSystem)
       systemSent = await widget.api.sendOrQueue({
         'command': 'settings',
         'data': {...systemSettings, 'policies': systemPolicies},
       });
-    final sent = await widget.api.sendOrQueue({
-      'command': 'preferences',
-      'data': {'otpEnabled': otp, 'preferences': policies},
-    });
+    if (savingSystem) systemDirty = false;
+    final sent = await widget.api
+        .sendOrQueue({
+          'command': 'preferences',
+          'data': {'preferences': policies},
+        })
+        .catchError((Object e) {
+          if (savingSystem)
+            throw ApiFailure(
+              0,
+              (systemSent
+                      ? t('تم حفظ النظام فقط', 'Only system settings saved')
+                      : t(
+                          'إعدادات النظام بانتظار المزامنة',
+                          'System settings queued',
+                        )) +
+                  ' — ' +
+                  e.toString(),
+            );
+          throw e;
+        });
     if (mounted) {
       TrackToast.success(
         context,
@@ -386,7 +420,10 @@ class _AccountSettingsState extends State<AccountSettings> {
               ),
           ],
           FilledButton(
-            onPressed: busy || !preferencesReady ? null : () => run(save),
+            onPressed:
+                busy || !preferencesReady || (security && originalOtp == otp)
+                ? null
+                : () => run(save),
             child: Text(t('حفظ', 'Save')),
           ),
         ],
