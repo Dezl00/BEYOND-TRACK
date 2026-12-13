@@ -80,7 +80,8 @@ class SlideToSend extends StatefulWidget {
 }
 
 class ControlGlass extends StatelessWidget {
-  const ControlGlass({super.key});
+  const ControlGlass({super.key, this.neutral = false});
+  final bool neutral;
 
   @override
   Widget build(BuildContext context) {
@@ -89,11 +90,11 @@ class ControlGlass extends StatelessWidget {
       child: IgnorePointer(
         child: ClipRRect(
           borderRadius: BorderRadius.circular(100),
-          child: Platform.isIOS
+          child: Platform.isIOS && GlassScope.visible(context)
               ? UiKitView(
                   key: ValueKey(dark),
                   viewType: 'NativeGlassSurface',
-                  creationParams: {'dark': dark},
+                  creationParams: {'dark': dark, 'neutral': neutral},
                   creationParamsCodec: const StandardMessageCodec(),
                 )
               : BackdropFilter(

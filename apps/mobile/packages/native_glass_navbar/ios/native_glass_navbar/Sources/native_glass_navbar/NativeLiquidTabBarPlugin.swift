@@ -49,12 +49,12 @@ public class NativeLiquidTabBarPlugin: NSObject, FlutterPlugin {
 
 private enum GlassControlKind: Equatable { case toggle, action, surface }
 
-private func glassSurface() -> UIVisualEffectView {
+private func glassSurface(neutral: Bool) -> UIVisualEffectView {
   let effect: UIVisualEffect
   if #available(iOS 26.0, *) {
     let glass = UIGlassEffect(style: .regular)
     glass.isInteractive = false
-    glass.tintColor = UIColor.systemGreen.withAlphaComponent(0.14)
+    if !neutral { glass.tintColor = UIColor.systemGreen.withAlphaComponent(0.14) }
     effect = glass
   } else {
     effect = UIBlurEffect(style: .systemThinMaterial)
@@ -104,11 +104,12 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
     channel = FlutterMethodChannel(name: "NativeGlassControl_\(id)", binaryMessenger: messenger)
     super.init()
     if kind == .surface {
-      let surface = glassSurface()
+      let surface = glassSurface(neutral: (args as? [String: Any])?["neutral"] as? Bool ?? false)
       surface.frame = container.bounds
       surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       container.addSubview(surface)
     } else if kind == .toggle {
+      container.clipsToBounds = true
       let control = AccessibleSwitch()
       control.onTintColor = .systemGreen
       control.semanticContentAttribute = (args as? [String: Any])?["rtl"] as? Bool == true ? .forceRightToLeft : .forceLeftToRight

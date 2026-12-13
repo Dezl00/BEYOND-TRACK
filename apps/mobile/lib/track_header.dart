@@ -510,6 +510,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
                 )),
       actions: [
         if (!home && selectable) projectPicker(badgeColor, badgeInk),
+        if (!home && selectable && trailing != null) const SizedBox(width: 8),
         if (trailing != null) trailing!,
       ],
       bottom: homeSummary == null

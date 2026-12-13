@@ -255,9 +255,7 @@ class RequestListRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final narrow = MediaQuery.sizeOf(context).width < 370;
-    final arrow = Directionality.of(context) == TextDirection.rtl
-        ? Icons.chevron_left_rounded
-        : Icons.chevron_right_rounded;
+    const arrow = Icons.chevron_right_rounded;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(

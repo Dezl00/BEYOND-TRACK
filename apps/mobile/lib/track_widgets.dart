@@ -53,7 +53,9 @@ class _GlassSwitchState extends State<GlassSwitch> {
   @override
   Widget build(BuildContext context) {
     final isEnabled = widget.onChanged != null;
-    final nativeIOS = defaultTargetPlatform == TargetPlatform.iOS;
+    final nativeIOS =
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        GlassScope.visible(context);
     return BackSwipeExclusion(
       child: SizedBox(
         width: 58,
@@ -1035,13 +1037,10 @@ class RequestTable extends StatelessWidget {
                   ),
                   SizedBox(
                     width: 16,
-                    child: Transform.flip(
-                      flipX: arabic,
-                      child: Icon(
-                        Icons.arrow_forward_ios_rounded,
-                        size: 11,
-                        color: color.withValues(alpha: .48),
-                      ),
+                    child: Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 11,
+                      color: color.withValues(alpha: .48),
                     ),
                   ),
                 ],

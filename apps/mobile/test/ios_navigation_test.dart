@@ -4,7 +4,7 @@ import 'package:beyond_track/overview.dart';
 import 'package:beyond_track/track_widgets.dart';
 import 'package:beyond_track/request_form.dart';
 import 'package:beyond_track/submissions.dart';
-import 'package:native_glass_navbar/native_glass_navbar.dart';
+import 'package:beyond_track/page_motion.dart';
 import 'sections_test.dart' show FakeApi;
 
 class _Queue extends SubmissionQueue {
@@ -26,10 +26,12 @@ void main() {
         final api = FakeApi()..session = null;
         addTearDown(api.client.close);
         final queue = _Queue(api);
+        final observer = GlassRouteObserver();
         Future<void> show(bool ar, bool allowed) async {
           api.locale = ar ? 'ar' : 'en';
           await tester.pumpWidget(
             MaterialApp(
+              navigatorObservers: [observer],
               theme: ThemeData(platform: TargetPlatform.iOS),
               builder: (c, w) => MediaQuery(
                 data: MediaQuery.of(c).copyWith(
@@ -39,7 +41,7 @@ void main() {
                     left: width == 844 ? 44 : 0,
                   ),
                 ),
-                child: w!,
+                child: GlassScope(routes: observer, locked: false, child: w!),
               ),
               home: Overview(
                 api: api,
@@ -60,7 +62,7 @@ void main() {
         }
 
         final add = find.byKey(const ValueKey('iosAddRequest'));
-        final nav = find.byType(NativeGlassNavBar);
+        final nav = find.byKey(const ValueKey('iosTabs'));
         for (final ar in [true, false]) {
           await show(ar, true);
           final bar = tester.getRect(nav);
@@ -81,7 +83,6 @@ void main() {
             closeTo(6, .01),
           );
           expect(button.width, bar.height);
-          expect(tester.widget<NativeGlassNavBar>(nav).actionButton, isNull);
           expect(
             tester.widget<GlassHeaderButton>(add).semanticLabel,
             ar ? 'طلب جديد' : 'New request',
@@ -100,11 +101,22 @@ void main() {
             await tester.pageBack();
             await tester.pumpAndSettle();
             expect(find.text('Profile'), findsOneWidget);
+            expect(nav, findsOneWidget);
+            final ctx = tester.element(find.byType(Overview));
+            showModalBottomSheet<void>(
+              context: ctx,
+              builder: (_) => const Text('sheet'),
+            );
+            await tester.pumpAndSettle();
+            expect(nav, findsNothing);
+            expect(add, findsNothing);
+            Navigator.pop(ctx);
+            await tester.pumpAndSettle();
+            expect(nav, findsOneWidget);
           }
         }
         await show(false, false);
         expect(add, findsNothing);
-        expect(tester.widget<NativeGlassNavBar>(nav).actionButton, isNull);
         expect(
           tester.getSize(find.byKey(const ValueKey('iosTab:home'))).width,
           closeTo(tester.getSize(nav).width / 4, .01),

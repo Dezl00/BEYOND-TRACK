@@ -1,6 +1,38 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+// A popped sheet is still painting until its reverse transition finishes.
+class GlassRouteObserver extends NavigatorObserver {
+  final exiting = <Route<dynamic>>{};
+  final revision = ValueNotifier<int>(0);
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute == null || route is! TransitionRoute) return;
+    exiting.add(route);
+    route.completed.then((_) {
+      if (exiting.remove(route) && navigator != null) revision.value++;
+    });
+  }
+}
+
+class GlassScope extends InheritedNotifier<ValueNotifier<int>> {
+  GlassScope({required this.routes, required this.locked, required super.child})
+    : super(notifier: routes.revision);
+  final GlassRouteObserver routes;
+  final bool locked;
+  @override
+  bool updateShouldNotify(GlassScope old) =>
+      locked != old.locked || routes != old.routes;
+
+  static bool visible(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<GlassScope>();
+    final current = ModalRoute.isCurrentOf(context);
+    return current != false &&
+        scope?.locked != true &&
+        (scope == null || scope.routes.exiting.isEmpty);
+  }
+}
+
 PageRoute<T> trackPageRoute<T>(
   BuildContext context, {
   required WidgetBuilder builder,

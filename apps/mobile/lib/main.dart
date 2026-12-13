@@ -321,6 +321,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   }
 
   final homePage = GlobalKey();
+  final glassRoutes = GlassRouteObserver();
   final homeRevision = ValueNotifier<int>(0);
   final messenger = GlobalKey<ScaffoldMessengerState>();
   BuildContext? get toastContext =>
@@ -475,6 +476,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     code.dispose();
     devicePush.detach();
     pushState.dispose();
+    glassRoutes.revision.dispose();
     homeRevision.dispose();
     api.client.close();
     super.dispose();
@@ -707,6 +709,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final scheme = trackColors(dark);
     return MaterialApp(
+      navigatorObservers: [glassRoutes],
       scaffoldMessengerKey: messenger,
       debugShowCheckedModeBanner: false,
       locale: Locale(locale),
@@ -734,7 +737,11 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                         ? 44
                         : 0,
                   ),
-                  child: child!,
+                  child: GlassScope(
+                    routes: glassRoutes,
+                    locked: locked,
+                    child: child!,
+                  ),
                 ),
               ),
             ),
@@ -1165,10 +1172,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
         child: Icon(icon, color: dark ? const Color(0xff96bfff) : blue),
       ),
       title: Text(title, style: const TextStyle(fontSize: 16)),
-      trailing: Icon(
-        locale == 'ar' ? Icons.chevron_left : Icons.chevron_right,
-        size: 18,
-      ),
+      trailing: Icon(Icons.chevron_right, size: 18),
       onTap: tap,
     );
     return Scaffold(
