@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 import 'dart:math' show max;
+import 'package:native_glass_navbar/native_glass_navbar.dart';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'track_widgets.dart';
@@ -342,7 +344,9 @@ class _OverviewState extends State<Overview>
     final ios = Theme.of(context).platform == TargetPlatform.iOS;
     final showNavigation = tabs.contains(active) && GlassScope.visible(context);
     const barHeight = 58.0;
+    final selected = tabs.indexOf(tab);
     final showAdd = canCreate && widget.queue != null;
+    void selectIndex(int index) => select(tabs[index]);
     const blue = Color(0xff0759ea);
     final tabInk = Theme.of(context).brightness == Brightness.dark
         ? const Color(0xff92baff)
@@ -352,6 +356,12 @@ class _OverviewState extends State<Overview>
       'requests': (Icons.description_outlined, Icons.description),
       'sections': (Icons.dashboard_outlined, Icons.dashboard),
       'account': (Icons.person_outline, Icons.person),
+    };
+    const symbols = {
+      'home': 'house',
+      'requests': 'doc.text',
+      'sections': 'square.grid.2x2',
+      'account': 'person.crop.circle',
     };
     return PopScope(
       canPop: active == 'home' || active == 'notifications',
@@ -411,100 +421,115 @@ class _OverviewState extends State<Overview>
                                         const SizedBox(width: 6),
                                       ],
                                       Expanded(
-                                        child: Stack(
+                                        child: KeyedSubtree(
                                           key: const ValueKey('iosTabs'),
-                                          fit: StackFit.expand,
-                                          children: [
-                                            const ControlGlass(neutral: true),
-                                            Material(
-                                              type: MaterialType.transparency,
-                                              child: Row(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.stretch,
-                                                children: [
-                                                  for (final key in tabs)
-                                                    Expanded(
-                                                      child: Semantics(
-                                                        selected: key == tab,
-                                                        button: true,
-                                                        child: InkWell(
-                                                          key: ValueKey(
-                                                            'iosTab:$key',
-                                                          ),
-                                                          customBorder:
-                                                              const StadiumBorder(),
-                                                          onTap: () =>
-                                                              select(key),
-                                                          child: Container(
-                                                            margin:
-                                                                const EdgeInsets.all(
-                                                                  4,
-                                                                ),
-                                                            alignment: Alignment
-                                                                .center,
-                                                            decoration: ShapeDecoration(
-                                                              shape:
-                                                                  const StadiumBorder(),
-                                                              color: key == tab
-                                                                  ? Theme.of(
-                                                                          context,
-                                                                        )
-                                                                        .colorScheme
-                                                                        .outlineVariant
-                                                                  : null,
-                                                            ),
-                                                            child: FittedBox(
-                                                              fit: BoxFit
-                                                                  .scaleDown,
-                                                              child: Column(
-                                                                mainAxisSize:
-                                                                    MainAxisSize
-                                                                        .min,
-                                                                children: [
-                                                                  Icon(
-                                                                    key == tab
-                                                                        ? icons[key]!
-                                                                              .$2
-                                                                        : icons[key]!
-                                                                              .$1,
-                                                                    size: 20,
-                                                                    color:
+                                          child: NativeGlassNavBar(
+                                            tabs: [
+                                              for (final key in tabs)
+                                                NativeGlassNavBarItem(
+                                                  label: labels[key]!,
+                                                  symbol: symbols[key]!,
+                                                  selectedSymbol:
+                                                      '${symbols[key]!}.fill',
+                                                ),
+                                            ],
+                                            currentIndex: selected,
+                                            onTap: selectIndex,
+                                            tintColor: tabInk,
+                                            fallback: ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(40),
+                                              child: BackdropFilter(
+                                                filter: ImageFilter.blur(
+                                                  sigmaX: 14,
+                                                  sigmaY: 14,
+                                                ),
+                                                child: Material(
+                                                  shape: StadiumBorder(
+                                                    side: BorderSide(
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .outlineVariant,
+                                                    ),
+                                                  ),
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .surface
+                                                      .withValues(alpha: .72),
+                                                  child: Row(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .stretch,
+                                                    children: [
+                                                      for (final key in tabs)
+                                                        Expanded(
+                                                          child: Semantics(
+                                                            selected:
+                                                                key == tab,
+                                                            button: true,
+                                                            child: InkWell(
+                                                              key: ValueKey(
+                                                                'iosTab:$key',
+                                                              ),
+                                                              onTap: () =>
+                                                                  select(key),
+                                                              child: Center(
+                                                                child: FittedBox(
+                                                                  fit: BoxFit
+                                                                      .scaleDown,
+                                                                  child: Column(
+                                                                    mainAxisSize:
+                                                                        MainAxisSize
+                                                                            .min,
+                                                                    children: [
+                                                                      Icon(
                                                                         key ==
-                                                                            tab
-                                                                        ? tabInk
-                                                                        : Theme.of(
-                                                                            context,
-                                                                          ).colorScheme.onSurfaceVariant,
+                                                                                tab
+                                                                            ? icons[key]!.$2
+                                                                            : icons[key]!.$1,
+                                                                        size:
+                                                                            20,
+                                                                        color:
+                                                                            key ==
+                                                                                tab
+                                                                            ? tabInk
+                                                                            : Theme.of(
+                                                                                context,
+                                                                              ).colorScheme.onSurfaceVariant,
+                                                                      ),
+                                                                      const SizedBox(
+                                                                        height:
+                                                                            2,
+                                                                      ),
+                                                                      Text(
+                                                                        labels[key]!,
+                                                                        maxLines:
+                                                                            1,
+                                                                        style: TextStyle(
+                                                                          fontSize:
+                                                                              10,
+                                                                          color:
+                                                                              key ==
+                                                                                  tab
+                                                                              ? tabInk
+                                                                              : Theme.of(
+                                                                                  context,
+                                                                                ).colorScheme.onSurfaceVariant,
+                                                                        ),
+                                                                      ),
+                                                                    ],
                                                                   ),
-                                                                  const SizedBox(
-                                                                    height: 2,
-                                                                  ),
-                                                                  Text(
-                                                                    labels[key]!,
-                                                                    maxLines: 1,
-                                                                    style: TextStyle(
-                                                                      fontSize:
-                                                                          10,
-                                                                      color:
-                                                                          key ==
-                                                                              tab
-                                                                          ? tabInk
-                                                                          : Theme.of(
-                                                                              context,
-                                                                            ).colorScheme.onSurfaceVariant,
-                                                                    ),
-                                                                  ),
-                                                                ],
+                                                                ),
                                                               ),
                                                             ),
                                                           ),
                                                         ),
-                                                      ),
-                                                    ),
-                                                ],
+                                                    ],
+                                                  ),
+                                                ),
                                               ),
                                             ),
-                                          ],
+                                          ),
                                         ),
                                       ),
                                     ],

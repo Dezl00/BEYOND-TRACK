@@ -6,9 +6,18 @@ class GlassRouteObserver extends NavigatorObserver {
   final exiting = <Route<dynamic>>{};
   final revision = ValueNotifier<int>(0);
   @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (navigator != null) revision.value++;
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (previousRoute == null || route is! TransitionRoute) return;
     exiting.add(route);
+    revision.value++;
     route.completed.then((_) {
       if (exiting.remove(route) && navigator != null) revision.value++;
     });
