@@ -3,6 +3,12 @@ import 'package:flutter/material.dart';
 
 // A popped sheet is still painting until its reverse transition finishes.
 class GlassRouteObserver extends NavigatorObserver {
+  Route<dynamic>? top;
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    top = topRoute;
+  }
+
   final exiting = <Route<dynamic>>{};
   final revision = ValueNotifier<int>(0);
   @override
@@ -32,6 +38,18 @@ class GlassScope extends InheritedNotifier<ValueNotifier<int>> {
   @override
   bool updateShouldNotify(GlassScope old) =>
       locked != old.locked || routes != old.routes;
+
+  // Opaque pages cover their own navigator. Keep the root bar in its
+  // original layout so it moves with the page during interactive returns.
+  static bool navigationCovered(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<GlassScope>();
+    if (scope == null) return ModalRoute.isCurrentOf(context) == false;
+    bool overlay(Route<dynamic> route) => route is! PageRoute || !route.opaque;
+    final top = scope.routes.top;
+    return scope.locked ||
+        (top != null && overlay(top)) ||
+        scope.routes.exiting.any(overlay);
+  }
 
   static bool visible(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<GlassScope>();

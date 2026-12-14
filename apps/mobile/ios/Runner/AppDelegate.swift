@@ -28,7 +28,13 @@ import UIKit
       }
     }
     switch call.method {
-    case "deviceModel": result(UIDevice.current.model)
+    case "deviceModel":
+      var info = utsname()
+      guard uname(&info) == 0 else { result(UIDevice.current.model); return }
+      let identifier = withUnsafeBytes(of: &info.machine) { bytes in
+        String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+      }
+      result(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? identifier)
     case "appearance":
       let style: UIUserInterfaceStyle = (args["dark"] as? Bool ?? false) ? .dark : .light
       for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {

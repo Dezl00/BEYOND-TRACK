@@ -66,12 +66,8 @@ export async function projectOptions(
     ),
   );
 }
-export async function listRequests(a: Actor, q: Query, mode = "requests") {
-  requirePermission(a, `${mode}.view`);
-  const c = decodeCursor(q.cursor);
-  return page(
-    await rows<RecordRow>(
-      sql`SELECT r.id,r.number,r.status,r.created_at,r.expected_at,r.version,r.project_id,p.name project_name,u.name created_by_name,s.name supplier_name,(SELECT COUNT(*)::int FROM request_lines WHERE request_id=r.id) line_count FROM purchase_requests r JOIN projects p ON p.id=r.project_id JOIN users u ON u.id=r.created_by LEFT JOIN suppliers s ON s.id=r.supplier_id WHERE ${requestScope(a)} ${q.project ? sql`AND r.project_id=${q.project}` : sql``} ${
+function requestFilters(a: Actor, q: Query, mode: string) {
+  return sql`WHERE ${requestScope(a)} ${q.project ? sql`AND r.project_id=${q.project}` : sql``} ${
         q.status !== undefined
           ? sql`AND r.status=${q.status}`
           : stageStatuses[mode]
@@ -80,7 +76,26 @@ export async function listRequests(a: Actor, q: Query, mode = "requests") {
                 sql`,`,
               )})`
             : sql``
-      } ${q.from ? sql`AND r.created_at>=(${q.from}::date::timestamp AT TIME ZONE 'Asia/Riyadh')` : sql``} ${q.to ? sql`AND r.created_at<((${q.to}::date+1)::timestamp AT TIME ZONE 'Asia/Riyadh')` : sql``} AND (${q.q}='' OR r.number::text ILIKE ${"%" + q.q + "%"} OR p.name ILIKE ${"%" + q.q + "%"} OR u.name ILIKE ${"%" + q.q + "%"}) ${c ? sql`AND (r.created_at,r.id)<(${c.at}::timestamptz,${c.id}::uuid)` : sql``} ORDER BY r.created_at DESC,r.id DESC LIMIT 26`,
+      } ${q.from ? sql`AND r.created_at>=(${q.from}::date::timestamp AT TIME ZONE 'Asia/Riyadh')` : sql``} ${q.to ? sql`AND r.created_at<((${q.to}::date+1)::timestamp AT TIME ZONE 'Asia/Riyadh')` : sql``} AND (${q.q}='' OR r.number::text ILIKE ${"%" + q.q + "%"} OR p.name ILIKE ${"%" + q.q + "%"} OR u.name ILIKE ${"%" + q.q + "%"})`;
+}
+
+export async function requestStatusCounts(a: Actor, q: Query, mode: string) {
+  requirePermission(a, `${mode}.view`);
+  const counts = await rows<{ status: number; total: number }>(
+    sql`SELECT r.status, COUNT(*)::int AS total
+        FROM purchase_requests r JOIN projects p ON p.id=r.project_id JOIN users u ON u.id=r.created_by
+        ${requestFilters(a, { ...q, status: undefined }, mode)}
+        GROUP BY r.status`,
+  );
+  return Object.fromEntries(counts.map(({ status, total }) => [status, total]));
+}
+
+export async function listRequests(a: Actor, q: Query, mode = "requests") {
+  requirePermission(a, `${mode}.view`);
+  const c = decodeCursor(q.cursor);
+  return page(
+    await rows<RecordRow>(
+      sql`SELECT r.id,r.number,r.status,r.created_at,r.expected_at,r.version,r.project_id,p.name project_name,u.name created_by_name,s.name supplier_name,(SELECT COUNT(*)::int FROM request_lines WHERE request_id=r.id) line_count FROM purchase_requests r JOIN projects p ON p.id=r.project_id JOIN users u ON u.id=r.created_by LEFT JOIN suppliers s ON s.id=r.supplier_id ${requestFilters(a, q, mode)} ${c ? sql`AND (r.created_at,r.id)<(${c.at}::timestamptz,${c.id}::uuid)` : sql``} ORDER BY r.created_at DESC,r.id DESC LIMIT 26`,
     ),
     true,
   );

@@ -47,7 +47,9 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "deviceModel" -> {
-                        result.success(android.os.Build.MODEL)
+                        val model = android.os.Build.MODEL
+                        val brand = android.os.Build.MANUFACTURER
+                        result.success(if (model.startsWith(brand, ignoreCase = true)) model else "$brand $model")
                         return@setMethodCallHandler
                     }
                     "openLegalPage" -> {

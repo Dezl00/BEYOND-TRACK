@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'option_sheet.dart';
 import 'date_filters.dart';
 import 'document_tools.dart';
@@ -1670,7 +1671,13 @@ class _SectionPageState extends State<SectionPage>
                     ],
                   ),
                 ],
-                if (busy && rows.isEmpty) const SkeletonCards(),
+                if (busy && rows.isEmpty)
+                  SkeletonCards(
+                    layout:
+                        _queues.contains(keyName) || keyName == 'notifications'
+                        ? SkeletonLayout.request
+                        : SkeletonLayout.table,
+                  ),
                 if (tabular && rows.isNotEmpty)
                   catalogTable()
                 else
@@ -1812,12 +1819,54 @@ class _RequestDetailState extends State<RequestDetail> {
     '',
   );
   String get path => '/requests/${widget.id}';
+  Timer? retry;
+  int fetchVersion = 0;
+  @override
+  void dispose() {
+    retry?.cancel();
+    super.dispose();
+  }
+
+  void retryOffline(int version) {
+    retry?.cancel();
+    retry = Timer(const Duration(seconds: 10), () async {
+      if (!mounted || version != fetchVersion) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        retryOffline(version);
+        return;
+      }
+      try {
+        final fresh = await widget.api.page('/api$path', force: true);
+        if (!mounted || version != fetchVersion) return;
+        if (fresh['_offline'] == true || fresh['id'] != widget.id) {
+          retryOffline(version);
+          return;
+        }
+        refreshWith(fresh);
+      } on ApiFailure catch (e) {
+        if (!mounted || version != fetchVersion) return;
+        if ([401, 403, 404].contains(e.status)) {
+          refresh();
+          return;
+        }
+        retryOffline(version);
+      } catch (_) {
+        if (mounted && version == fetchVersion) retryOffline(version);
+      }
+    });
+  }
+
   Future<Map<String, dynamic>> fetch() async {
+    retry?.cancel();
+    final version = ++fetchVersion;
     try {
       final requestedId = widget.id;
       final result = await widget.api.page('/api$path', force: true);
       if (result['id'] != null && result['id'] != requestedId)
         throw StateError('Request changed');
+      if (mounted && version == fetchVersion && result['_offline'] == true)
+        retryOffline(version);
       return result;
     } catch (e) {
       if (mounted) TrackToast.error(context, e.toString());
@@ -1825,14 +1874,15 @@ class _RequestDetailState extends State<RequestDetail> {
     }
   }
 
-  void refresh() => setState(() {
+  void refresh() => refreshWith(null);
+  void refreshWith(Map<String, dynamic>? fresh) => setState(() {
     olderEvents.clear();
     loadedHistory = false;
     olderCursor = null;
     showAllHistory = false;
     historyVersion++;
     loadingHistory = false;
-    record = fetch();
+    record = fresh == null ? fetch() : Future.value(fresh);
   });
   Future<void> transition(
     Map request,
@@ -1984,10 +2034,16 @@ class _RequestDetailState extends State<RequestDetail> {
   }
 
   bool preparingPdf = false;
-  Future<void> printRequest(Map r) async {
+  Future<void> printRequest() async {
     if (preparingPdf) return;
     preparingPdf = true;
     try {
+      final pending = record;
+      final r = await pending;
+      if (!mounted ||
+          pending != record ||
+          ModalRoute.of(context)?.isCurrent != true)
+        return;
       final lines = r['lines'] as List;
       final prices = lines.any((l) => l['price'] != null);
       await previewDocument(
@@ -2225,12 +2281,14 @@ class _RequestDetailState extends State<RequestDetail> {
                       width: double.infinity,
                       child: FilledButton(
                         style: FilledButton.styleFrom(
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerLow,
-                          foregroundColor: Theme.of(
-                            context,
-                          ).colorScheme.primary,
+                          backgroundColor: action.key == 'quotations'
+                              ? trackBlue
+                              : Theme.of(
+                                  context,
+                                ).colorScheme.surfaceContainerLow,
+                          foregroundColor: action.key == 'quotations'
+                              ? Colors.white
+                              : Theme.of(context).colorScheme.primary,
                           minimumSize: const Size.fromHeight(48),
                         ),
                         onPressed: submitting
@@ -2329,30 +2387,53 @@ class _RequestDetailState extends State<RequestDetail> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: trackSurface(context),
-    appBar: PreferredSize(
-      preferredSize: const Size.fromHeight(72),
-      child: FutureBuilder<Map<String, dynamic>>(
+    appBar: TrackHeader(
+      api: widget.api,
+      title: t('تفاصيل الطلب', 'Request details'),
+      selectable: false,
+      back: widget.close,
+      titleContent: FutureBuilder<Map<String, dynamic>>(
         future: record,
-
-        builder: (ctx, state) {
-          final request = state.connectionState == ConnectionState.done
-              ? state.data
-              : null;
-          final number =
-              request?['number']?.toString() ??
-              t('تفاصيل الطلب', 'Request details');
-          return TrackHeader(
-            api: widget.api,
-            title: number,
-            selectable: false,
-            back: widget.close,
-            trailing: pdfButton(
-              t('طباعة', 'Print'),
-              request == null ? null : () => printRequest(request),
-            ),
-          );
-        },
+        builder: (ctx, state) => Text(
+          state.connectionState == ConnectionState.done &&
+                  state.data?['number'] != null
+              ? state.data!['number'].toString()
+              : t('تفاصيل الطلب', 'Request details'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+        ),
       ),
+      trailing: pdfButton(t('طباعة', 'Print'), printRequest),
+    ),
+    floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+    floatingActionButton: FutureBuilder<Map<String, dynamic>>(
+      key: ValueKey(widget.id),
+      future: record,
+      builder: (ctx, s) {
+        if (s.data?['_offline'] != true) return const SizedBox.shrink();
+        final dark = Theme.of(ctx).brightness == Brightness.dark;
+        return TextButton.icon(
+          onPressed: refresh,
+          style: TextButton.styleFrom(
+            shape: const StadiumBorder(),
+            minimumSize: const Size(0, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            backgroundColor: dark
+                ? const Color(0xff421f23)
+                : const Color(0xffffdcdc),
+            foregroundColor: dark
+                ? const Color(0xffffa4a4)
+                : const Color(0xffb32632),
+          ),
+          icon: const Icon(Icons.cloud_off, size: 19),
+          label: Text(
+            t('غير متصل', 'Offline'),
+            maxLines: 1,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        );
+      },
     ),
     bottomNavigationBar: FutureBuilder<Map<String, dynamic>>(
       future: record,
@@ -2388,7 +2469,9 @@ class _RequestDetailState extends State<RequestDetail> {
         if (s.connectionState != ConnectionState.done || !s.hasData)
           return const Padding(
             padding: EdgeInsets.all(16),
-            child: SkeletonCards(),
+            child: SingleChildScrollView(
+              child: SkeletonCards(layout: SkeletonLayout.detail, count: 3),
+            ),
           );
         final r = s.requireData,
             actions = r['_offline'] == true ? const {} : r['actions'] as Map;
@@ -2401,19 +2484,13 @@ class _RequestDetailState extends State<RequestDetail> {
             await record;
           },
           child: ListView(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              20,
+              20,
+              r['_offline'] == true ? 88 : 20,
+            ),
             children: [
-              if (r['_offline'] == true)
-                ListTile(
-                  leading: const Icon(Icons.cloud_off),
-                  title: Text(
-                    t(
-                      'نسخة محفوظة، اتصل لتحديث الطلب وتنفيذ الإجراءات',
-                      'Saved copy. Reconnect to refresh and use actions.',
-                    ),
-                  ),
-                  onTap: refresh,
-                ),
               Row(
                 children: [
                   SizedBox(

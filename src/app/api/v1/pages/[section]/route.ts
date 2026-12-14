@@ -17,6 +17,7 @@ import {
   auditList,
   dashboard,
   listRequests,
+  requestStatusCounts,
   listResource,
   notifications,
   page,
@@ -170,6 +171,8 @@ export async function GET(
       const statuses = stageStatuses[section] ?? Array.from({ length: 17 }, (_, i) => i);
       if (q.status !== undefined && !statuses.includes(q.status))
         throw new AppError("invalid", 422);
+      if (raw.counts === "1")
+        return json({ counts: await requestStatusCounts(actor, q, section), statuses });
       return json({ ...await listRequests(actor, q, section), statuses });
     }
     if (section === "units" && !canManageUnits(actor))

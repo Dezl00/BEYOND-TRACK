@@ -1,7 +1,70 @@
 import 'dart:async';
 import 'dart:io';
+import 'api.dart' show deviceModel;
 import 'package:flutter/material.dart';
 import 'track_widgets.dart';
+
+// Hardware identifiers are stable across OS updates.
+const _models = <String, String>{
+  '8,1': '6s',
+  '8,2': '6s Plus',
+  '8,4': 'SE (1st gen)',
+  '9,1': '7',
+  '9,3': '7',
+  '9,2': '7 Plus',
+  '9,4': '7 Plus',
+  '10,1': '8',
+  '10,4': '8',
+  '10,2': '8 Plus',
+  '10,5': '8 Plus',
+  '10,3': 'X',
+  '10,6': 'X',
+  '11,2': 'XS',
+  '11,4': 'XS Max',
+  '11,6': 'XS Max',
+  '11,8': 'XR',
+  '12,1': '11',
+  '12,3': '11 Pro',
+  '12,5': '11 Pro Max',
+  '12,8': 'SE (2nd gen)',
+  '13,1': '12 mini',
+  '13,2': '12',
+  '13,3': '12 Pro',
+  '13,4': '12 Pro Max',
+  '14,2': '13 Pro',
+  '14,3': '13 Pro Max',
+  '14,4': '13 mini',
+  '14,5': '13',
+  '14,6': 'SE (3rd gen)',
+  '14,7': '14',
+  '14,8': '14 Plus',
+  '15,2': '14 Pro',
+  '15,3': '14 Pro Max',
+  '15,4': '15',
+  '15,5': '15 Plus',
+  '16,1': '15 Pro',
+  '16,2': '15 Pro Max',
+  '17,1': '16 Pro',
+  '17,2': '16 Pro Max',
+  '17,3': '16',
+  '17,4': '16 Plus',
+  '17,5': '16e',
+  '18,1': '17 Pro',
+  '18,2': '17 Pro Max',
+  '18,3': '17',
+  '18,4': 'Air',
+  '18,5': '17e',
+  '19,2': '18 Pro',
+  '19,3': '18 Pro Max',
+  '19,7': '18 Pro Max',
+  '19,4': 'Duo',
+};
+
+String deviceLabel(String raw) {
+  if (!raw.startsWith('iPhone')) return raw;
+  final suffix = _models[raw.substring(6)];
+  return suffix == null ? raw : 'iPhone ' + suffix;
+}
 
 class SessionCard extends StatefulWidget {
   const SessionCard({
@@ -30,12 +93,14 @@ class _SessionCardState extends State<SessionCard> {
   @override
   void initState() {
     super.initState();
+    loadModel();
     syncClock();
   }
 
   @override
   void didUpdateWidget(SessionCard old) {
     super.didUpdateWidget(old);
+    if (old.current != widget.current) loadModel();
     syncClock();
   }
 
@@ -57,12 +122,23 @@ class _SessionCardState extends State<SessionCard> {
     super.dispose();
   }
 
+  String? localModel;
+  Future<void> loadModel() async {
+    if (!widget.current || (!Platform.isIOS && !Platform.isAndroid)) return;
+    final model = await deviceModel;
+    if (mounted && widget.current) setState(() => localModel = model);
+  }
+
   String get device {
+    if (widget.current &&
+        localModel != null &&
+        !const {'iPhone', 'Android'}.contains(localModel))
+      return deviceLabel(localModel!);
     final ua = widget.session['user_agent']?.toString() ?? '';
     if (ua.startsWith('BeyondTrack/')) {
       try {
         final model = Uri.decodeComponent(ua.substring(12)).trim();
-        if (model.isNotEmpty) return model;
+        if (model.isNotEmpty) return deviceLabel(model);
       } on FormatException {
       } on ArgumentError {}
     }
@@ -167,7 +243,8 @@ class _SessionCardState extends State<SessionCard> {
                 ),
               DecoratedBox(
                 decoration: ShapeDecoration(
-                  shape: StadiumBorder(side: BorderSide(color: color)),
+                  color: color.withValues(alpha: dark ? .17 : .1),
+                  shape: const StadiumBorder(),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(

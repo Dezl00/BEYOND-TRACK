@@ -343,6 +343,8 @@ class _RequestFormState extends State<RequestForm> {
                 child: TextButton.icon(
                   style: TextButton.styleFrom(
                     backgroundColor: headerBadge,
+                    disabledBackgroundColor: headerBadge,
+                    disabledForegroundColor: Colors.white,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: ready && !busy ? changeProject : null,
@@ -368,7 +370,9 @@ class _RequestFormState extends State<RequestForm> {
                       )
                     : const Padding(
                         padding: EdgeInsets.all(16),
-                        child: SkeletonCards(),
+                        child: SingleChildScrollView(
+                          child: SkeletonCards(layout: SkeletonLayout.form),
+                        ),
                       ),
               )
             : ListView(

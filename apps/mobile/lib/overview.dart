@@ -376,10 +376,8 @@ class _OverviewState extends State<Overview>
       select(tabs[index]);
     }
 
-    const blue = Color(0xff0759ea);
-    final tabInk = Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xff92baff)
-        : blue;
+    const blue = trackBlue;
+    const tabInk = blue;
     const icons = {
       'home': (Icons.home_outlined, Icons.home),
       'requests': (Icons.description_outlined, Icons.description),
@@ -400,143 +398,130 @@ class _OverviewState extends State<Overview>
       child: Scaffold(
         extendBody: ios,
         primary: false,
-        bottomNavigationBar: !showNavigation
+        bottomNavigationBar: !ios && !showNavigation
             ? null
             : KeyedSubtree(
                 key: const ValueKey('primaryNavigation'),
                 child: ios
-                    ? SafeArea(
-                        top: false,
-                        left: false,
-                        right: false,
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal:
-                                13 +
-                                max(
-                                  MediaQuery.paddingOf(context).left,
-                                  MediaQuery.paddingOf(context).right,
+                    ? Offstage(
+                        offstage: GlassScope.navigationCovered(context),
+                        child: SafeArea(
+                          top: false,
+                          left: false,
+                          right: false,
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal:
+                                  13 +
+                                  max(
+                                    MediaQuery.paddingOf(context).left,
+                                    MediaQuery.paddingOf(context).right,
+                                  ),
+                              vertical: 6,
+                            ),
+                            child: Center(
+                              heightFactor: 1,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 500,
                                 ),
-                            vertical: 6,
-                          ),
-                          child: Center(
-                            heightFactor: 1,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 500),
-                              child: Directionality(
-                                textDirection: widget.arabic
-                                    ? TextDirection.rtl
-                                    : TextDirection.ltr,
-                                child: SizedBox(
-                                  key: const ValueKey('iosNavigationBar'),
-                                  width: double.infinity,
-                                  height: barHeight,
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (showAdd) ...[
-                                        GlassHeaderButton(
-                                          key: const ValueKey('iosAddRequest'),
-                                          symbol: 'plus',
-                                          width: barHeight,
-                                          height: barHeight,
-                                          semanticLabel: t(
-                                            'طلب جديد',
-                                            'New request',
+                                child: Directionality(
+                                  textDirection: widget.arabic
+                                      ? TextDirection.rtl
+                                      : TextDirection.ltr,
+                                  child: SizedBox(
+                                    key: const ValueKey('iosNavigationBar'),
+                                    width: double.infinity,
+                                    height: barHeight,
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        if (showAdd) ...[
+                                          GlassHeaderButton(
+                                            key: const ValueKey(
+                                              'iosAddRequest',
+                                            ),
+                                            symbol: 'plus',
+                                            width: barHeight,
+                                            height: barHeight,
+                                            semanticLabel: t(
+                                              'طلب جديد',
+                                              'New request',
+                                            ),
+                                            onPressed: createRequest,
                                           ),
-                                          onPressed: createRequest,
-                                        ),
-                                        const SizedBox(width: 6),
-                                      ],
-                                      Expanded(
-                                        child: KeyedSubtree(
-                                          key: const ValueKey('iosTabs'),
-                                          child: NativeGlassNavBar(
-                                            tabs: [
-                                              for (final key in tabs)
-                                                NativeGlassNavBarItem(
-                                                  label: labels[key]!,
-                                                  symbol: symbols[key]!,
-                                                  selectedSymbol:
-                                                      '${symbols[key]!}.fill',
-                                                ),
-                                            ],
-                                            currentIndex: selected,
-                                            onTap: selectIndex,
-                                            tintColor: tabInk,
-                                            fallback: ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(40),
-                                              child: BackdropFilter(
-                                                filter: ImageFilter.blur(
-                                                  sigmaX: 14,
-                                                  sigmaY: 14,
-                                                ),
-                                                child: Material(
-                                                  shape: StadiumBorder(
-                                                    side: BorderSide(
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .outlineVariant,
-                                                    ),
+                                          const SizedBox(width: 6),
+                                        ],
+                                        Expanded(
+                                          child: KeyedSubtree(
+                                            key: const ValueKey('iosTabs'),
+                                            child: NativeGlassNavBar(
+                                              tabs: [
+                                                for (final key in tabs)
+                                                  NativeGlassNavBarItem(
+                                                    label: labels[key]!,
+                                                    symbol: symbols[key]!,
+                                                    selectedSymbol:
+                                                        '${symbols[key]!}.fill',
                                                   ),
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .surface
-                                                      .withValues(alpha: .72),
-                                                  child: Row(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .stretch,
-                                                    children: [
-                                                      for (final key in tabs)
-                                                        Expanded(
-                                                          child: Semantics(
-                                                            selected:
-                                                                key == tab,
-                                                            button: true,
-                                                            child: InkWell(
-                                                              key: ValueKey(
-                                                                'iosTab:$key',
-                                                              ),
-                                                              onTap: () =>
-                                                                  select(key),
-                                                              child: Center(
-                                                                child: FittedBox(
-                                                                  fit: BoxFit
-                                                                      .scaleDown,
-                                                                  child: Column(
-                                                                    mainAxisSize:
-                                                                        MainAxisSize
-                                                                            .min,
-                                                                    children: [
-                                                                      Icon(
-                                                                        key ==
-                                                                                tab
-                                                                            ? icons[key]!.$2
-                                                                            : icons[key]!.$1,
-                                                                        size:
-                                                                            20,
-                                                                        color:
-                                                                            key ==
-                                                                                tab
-                                                                            ? tabInk
-                                                                            : Theme.of(
-                                                                                context,
-                                                                              ).colorScheme.onSurfaceVariant,
-                                                                      ),
-                                                                      const SizedBox(
-                                                                        height:
-                                                                            2,
-                                                                      ),
-                                                                      Text(
-                                                                        labels[key]!,
-                                                                        maxLines:
-                                                                            1,
-                                                                        style: TextStyle(
-                                                                          fontSize:
-                                                                              10,
+                                              ],
+                                              currentIndex: selected,
+                                              onTap: selectIndex,
+                                              tintColor: tabInk,
+                                              fallback: ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(40),
+                                                child: BackdropFilter(
+                                                  filter: ImageFilter.blur(
+                                                    sigmaX: 14,
+                                                    sigmaY: 14,
+                                                  ),
+                                                  child: Material(
+                                                    shape: StadiumBorder(
+                                                      side: BorderSide(
+                                                        color: Theme.of(context)
+                                                            .colorScheme
+                                                            .outlineVariant,
+                                                      ),
+                                                    ),
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .surface
+                                                        .withValues(alpha: .72),
+                                                    child: Row(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .stretch,
+                                                      children: [
+                                                        for (final key in tabs)
+                                                          Expanded(
+                                                            child: Semantics(
+                                                              selected:
+                                                                  key == tab,
+                                                              button: true,
+                                                              child: InkWell(
+                                                                key: ValueKey(
+                                                                  'iosTab:$key',
+                                                                ),
+                                                                onTap: () =>
+                                                                    select(key),
+                                                                child: Center(
+                                                                  child: FittedBox(
+                                                                    fit: BoxFit
+                                                                        .scaleDown,
+                                                                    child: Column(
+                                                                      mainAxisSize:
+                                                                          MainAxisSize
+                                                                              .min,
+                                                                      children: [
+                                                                        Icon(
+                                                                          key ==
+                                                                                  tab
+                                                                              ? icons[key]!.$2
+                                                                              : icons[key]!.$1,
+                                                                          size:
+                                                                              20,
                                                                           color:
                                                                               key ==
                                                                                   tab
@@ -545,23 +530,43 @@ class _OverviewState extends State<Overview>
                                                                                   context,
                                                                                 ).colorScheme.onSurfaceVariant,
                                                                         ),
-                                                                      ),
-                                                                    ],
+                                                                        const SizedBox(
+                                                                          height:
+                                                                              2,
+                                                                        ),
+                                                                        Text(
+                                                                          labels[key]!,
+                                                                          maxLines:
+                                                                              1,
+                                                                          style: TextStyle(
+                                                                            fontSize:
+                                                                                10,
+                                                                            color:
+                                                                                key ==
+                                                                                    tab
+                                                                                ? tabInk
+                                                                                : Theme.of(
+                                                                                    context,
+                                                                                  ).colorScheme.onSurfaceVariant,
+                                                                          ),
+                                                                        ),
+                                                                      ],
+                                                                    ),
                                                                   ),
                                                                 ),
                                                               ),
                                                             ),
                                                           ),
-                                                        ),
-                                                    ],
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
                                               ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -856,9 +861,7 @@ class _OverviewState extends State<Overview>
 
   Widget home() {
     final palette = Theme.of(context).colorScheme;
-    final blue = palette.brightness == Brightness.dark
-        ? const Color(0xff92baff)
-        : const Color(0xff0759ea);
+    const blue = trackBlue;
     final latest = dashboard?['latest'] as List?;
     final direction = widget.arabic ? TextDirection.rtl : TextDirection.ltr;
     return RefreshIndicator(

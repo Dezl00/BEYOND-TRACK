@@ -25,7 +25,7 @@ void main() {
   runApp(const TrackApp());
 }
 
-const blue = Color(0xff0759ea);
+const blue = trackBlue;
 
 class OtpDigitInputFormatter extends TextInputFormatter {
   @override
@@ -63,10 +63,10 @@ class _OpeningScreen extends StatelessWidget {
     required this.onRetry,
     required this.arabic,
     required this.dark,
-    required this.busy,
+    required this.retry,
   });
   final VoidCallback onRetry;
-  final bool arabic, dark, busy;
+  final bool arabic, dark, retry;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +85,7 @@ class _OpeningScreen extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          arabic ? 'مرحبًا بك في' : 'Welcome to',
+                          'Welcome To',
                           style: TextStyle(
                             color: foreground,
                             fontSize: 20,
@@ -100,19 +100,12 @@ class _OpeningScreen extends StatelessWidget {
                               .clamp(220.0, 330.0)
                               .toDouble(),
                         ),
-                        const SizedBox(height: 26),
-                        FilledButton.icon(
-                          onPressed: busy ? null : onRetry,
-                          icon: busy
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.lock_open_rounded),
-                          label: Text(arabic ? 'فتح التطبيق' : 'Unlock app'),
-                        ),
+                        if (retry)
+                          IconButton(
+                            tooltip: arabic ? 'إعادة المحاولة' : 'Retry',
+                            icon: const Icon(Icons.refresh_rounded),
+                            onPressed: onRetry,
+                          ),
                       ],
                     ),
                   ),
@@ -175,8 +168,11 @@ ColorScheme trackColors(bool dark) {
     seedColor: blue,
     brightness: dark ? Brightness.dark : Brightness.light,
   ).copyWith(
-    primary: dark ? const Color(0xff96bfff) : blue,
-    onPrimary: dark ? Colors.black : Colors.white,
+    primary: blue,
+    onPrimary: Colors.white,
+    secondary: blue,
+    onSecondary: Colors.white,
+    inversePrimary: blue,
     onSurface: ink,
     onSurfaceVariant: ink,
     surface: surface,
@@ -436,6 +432,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       code = TextEditingController();
   bool locked = true,
       authenticating = false,
+      retryUnlock = false,
       busy = false,
       dark = false,
       visible = false;
@@ -555,7 +552,11 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     } catch (e) {
       toastError(e.toString());
     } finally {
-      if (mounted) setState(() => authenticating = false);
+      if (mounted)
+        setState(() {
+          authenticating = false;
+          retryUnlock = locked;
+        });
     }
   }
 
@@ -781,7 +782,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                   onRetry: unlock,
                   arabic: locale == 'ar',
                   dark: dark,
-                  busy: authenticating,
+                  retry: retryUnlock && !authenticating,
                 ),
               ),
           ],
@@ -864,13 +865,24 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           highlightElevation: 0,
           disabledElevation: 0,
         ),
-        dividerTheme: const DividerThemeData(color: Colors.transparent),
+        bottomSheetTheme: BottomSheetThemeData(
+          backgroundColor: scheme.surface,
+          surfaceTintColor: Colors.transparent,
+        ),
+        popupMenuTheme: PopupMenuThemeData(
+          color: scheme.surface,
+          surfaceTintColor: Colors.transparent,
+        ),
+        dividerTheme: DividerThemeData(
+          color: scheme.outlineVariant,
+          thickness: .5,
+        ),
         expansionTileTheme: const ExpansionTileThemeData(
           shape: Border(),
           collapsedShape: Border(),
         ),
         appBarTheme: AppBarTheme(
-          backgroundColor: dark ? const Color(0xff112746) : blue,
+          backgroundColor: blue,
           foregroundColor: Colors.white,
           toolbarHeight: 72,
           elevation: 0,
@@ -1202,14 +1214,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   Widget account(BuildContext context) {
     final me = profile!;
     Widget tile(IconData icon, String title, {VoidCallback? tap}) => ListTile(
-      leading: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Icon(icon, color: dark ? const Color(0xff96bfff) : blue),
+      leading: Icon(
+        icon,
+        color: dark ? const Color(0xffb0b0b0) : const Color(0xff858585),
+        size: 24,
       ),
       title: Text(title, style: const TextStyle(fontSize: 16)),
       trailing: Icon(Icons.chevron_right, size: 18),
@@ -1230,7 +1238,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
               22,
             ),
             decoration: BoxDecoration(
-              color: dark ? const Color(0xff112746) : blue,
+              color: blue,
               borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
             ),
             child: Column(
@@ -1404,10 +1412,28 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             t('تغيير كلمة المرور', 'Change password'),
             tap: () => changePassword(context),
           ),
-          tile(
-            Icons.logout,
-            t('تسجيل الخروج', 'Sign out'),
-            tap: () => logout(context),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.fromHeight(46),
+                  shape: const StadiumBorder(),
+                  backgroundColor: dark
+                      ? const Color(0xff421f23)
+                      : const Color(0xffffe9e9),
+                  foregroundColor: dark
+                      ? const Color(0xffffa4a4)
+                      : const Color(0xffb32632),
+                ),
+                onPressed: () => logout(context),
+                child: Text(
+                  t('تسجيل الخروج', 'Sign out'),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
           ),
           legalLinks(),
         ],

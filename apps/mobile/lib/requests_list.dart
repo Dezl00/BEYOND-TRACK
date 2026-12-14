@@ -5,6 +5,7 @@ import 'section_labels.dart';
 import 'sections.dart' show sectionPath;
 
 import 'date_filters.dart';
+import 'status_menu.dart';
 
 String _dateOnly(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-'
@@ -145,6 +146,40 @@ class _RequestsListState extends State<RequestsList>
     }
   }
 
+  void selectStatus(int? id) {
+    status = id;
+    load(reset: true);
+  }
+
+  Future<void> chooseStatus() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final range = dates;
+    final path = sectionPath(
+      source,
+      widget.project,
+      query: query,
+      filters: {
+        'counts': '1',
+        if (range != null) 'from': _dateOnly(range.start),
+        if (range != null) 'to': _dateOnly(range.end),
+      },
+    );
+    final id = await showTrackSheet<int>(
+      context,
+      StatusMenu(
+        api: widget.api,
+        path: path,
+        range: range,
+        statuses: statuses,
+        selected: status,
+        arabic: widget.arabic,
+      ),
+      height: .8,
+      screenFraction: true,
+    );
+    if (mounted && id != null) selectStatus(id);
+  }
+
   Future<void> chooseDateFilter() async {
     final result =
         await showTrackSheet<({String preset, DateTimeRange? dates})>(
@@ -225,16 +260,23 @@ class _RequestsListState extends State<RequestsList>
               ),
             ),
             const SizedBox(height: filterGap),
-            StatusTabs(
-              statuses: statuses,
-              value: status,
-              arabic: widget.arabic,
-              changed: (v) {
-                status = v;
-                rows.clear();
-                next = null;
-                load(reset: true);
-              },
+            Row(
+              children: [
+                IconButton(
+                  tooltip: t('حالات الطلب', 'Request statuses'),
+                  onPressed: chooseStatus,
+                  icon: const StatusMenuIcon(),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: StatusTabs(
+                    statuses: statuses,
+                    value: status,
+                    arabic: widget.arabic,
+                    changed: selectStatus,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
           ],

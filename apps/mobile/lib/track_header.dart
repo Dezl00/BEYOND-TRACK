@@ -243,7 +243,10 @@ class _ProjectPickerState extends State<_ProjectPicker> {
                 if (busy)
                   const Padding(
                     padding: EdgeInsets.all(12),
-                    child: SkeletonCards(count: 2),
+                    child: SkeletonCards(
+                      layout: SkeletonLayout.options,
+                      count: 2,
+                    ),
                   ),
                 if (issue != null)
                   ListTile(
@@ -452,7 +455,7 @@ class TrackHeader extends StatelessWidget implements PreferredSizeWidget {
     return AppBar(
       toolbarHeight: 72,
       actionsPadding: const EdgeInsetsDirectional.only(end: 18),
-      titleSpacing: 18,
+      titleSpacing: home || primary ? 18 : 4,
       automaticallyImplyLeading: false,
       centerTitle: false,
       shape: homeSummary == null

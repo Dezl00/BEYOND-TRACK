@@ -300,6 +300,20 @@ class _RequestOperationState extends State<RequestOperation> {
           ),
         ),
       OutlinedButton.icon(
+        style: purpose == 'alternative'
+            ? OutlinedButton.styleFrom(
+                shape: const StadiumBorder(),
+                backgroundColor: trackBlue.withValues(
+                  alpha: Theme.of(context).brightness == Brightness.dark
+                      ? .24
+                      : .10,
+                ),
+                foregroundColor: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xffc2d9ff)
+                    : trackBlue,
+                side: BorderSide.none,
+              )
+            : null,
         icon: const Icon(Icons.attach_file),
         onPressed: busy ? null : () => attach(purpose, files),
         label: Text(label),
@@ -561,23 +575,17 @@ class _RequestOperationState extends State<RequestOperation> {
       api: widget.api,
       title: widget.title,
       selectable: false,
-      titleContent: Row(
-        textDirection: TextDirection.ltr,
-        children: [
-          Text(
-            latinDigits(widget.request['number'].toString()),
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      trailing: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 6),
+        child: Text(
+          latinDigits(widget.request['number'].toString()),
+          textDirection: TextDirection.ltr,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
           ),
-          const Spacer(),
-          Flexible(
-            child: Text(
-              widget.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14),
-            ),
-          ),
-        ],
+        ),
       ),
     ),
     bottomNavigationBar: SafeArea(
@@ -763,7 +771,23 @@ class _RequestOperationState extends State<RequestOperation> {
                 SizedBox(
                   height: 120,
                   child: Center(
-                    child: OutlinedButton(
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 22,
+                          vertical: 12,
+                        ),
+                        backgroundColor: trackBlue.withValues(
+                          alpha: Theme.of(context).brightness == Brightness.dark
+                              ? .24
+                              : .10,
+                        ),
+                        foregroundColor:
+                            Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xffc2d9ff)
+                            : trackBlue,
+                      ),
                       onPressed: busy
                           ? null
                           : () => attach('alternative', alternatives),
@@ -786,10 +810,16 @@ class _RequestOperationState extends State<RequestOperation> {
                   width: double.infinity,
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: Theme.of(
-                        context,
-                      ).colorScheme.surfaceContainerLow,
-                      foregroundColor: Theme.of(context).colorScheme.primary,
+                      backgroundColor: trackBlue.withValues(
+                        alpha: Theme.of(context).brightness == Brightness.dark
+                            ? .24
+                            : .10,
+                      ),
+                      foregroundColor:
+                          Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xffc2d9ff)
+                          : trackBlue,
+                      shape: const StadiumBorder(),
                     ),
                     onPressed: busy
                         ? null

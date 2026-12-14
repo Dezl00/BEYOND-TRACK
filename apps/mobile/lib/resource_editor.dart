@@ -50,12 +50,38 @@ class _ResourceEditorState extends State<ResourceEditor> {
   String permissionLabel(String key) {
     final parts = key.split('.');
     if (parts.length != 2) return key;
-    final module = (widget.api.locale == 'ar' ? sectionArabic : sectionEnglish)[parts.first] ?? parts.first;
-    const ar = {'view': 'عرض', 'create': 'إنشاء', 'edit': 'تعديل', 'delete': 'حذف', 'approve': 'اعتماد', 'export': 'تصدير وطباعة', 'manage': 'إدارة', 'all': 'كل المشاريع', 'view_all': 'عرض الكل'};
-    const en = {'view': 'View', 'create': 'Create', 'edit': 'Edit', 'delete': 'Delete', 'approve': 'Approve', 'export': 'Export and print', 'manage': 'Manage', 'all': 'All projects', 'view_all': 'View all'};
-    final action = (widget.api.locale == 'ar' ? ar : en)[parts.last] ?? parts.last;
+    final module =
+        (widget.api.locale == 'ar'
+            ? sectionArabic
+            : sectionEnglish)[parts.first] ??
+        parts.first;
+    const ar = {
+      'view': 'عرض',
+      'create': 'إنشاء',
+      'edit': 'تعديل',
+      'delete': 'حذف',
+      'approve': 'اعتماد',
+      'export': 'تصدير وطباعة',
+      'manage': 'إدارة',
+      'all': 'كل المشاريع',
+      'view_all': 'عرض الكل',
+    };
+    const en = {
+      'view': 'View',
+      'create': 'Create',
+      'edit': 'Edit',
+      'delete': 'Delete',
+      'approve': 'Approve',
+      'export': 'Export and print',
+      'manage': 'Manage',
+      'all': 'All projects',
+      'view_all': 'View all',
+    };
+    final action =
+        (widget.api.locale == 'ar' ? ar : en)[parts.last] ?? parts.last;
     return '$module · $action';
   }
+
   @override
   void initState() {
     super.initState();
@@ -242,7 +268,11 @@ class _ResourceEditorState extends State<ResourceEditor> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: FilledButton(
-          onPressed: busy ? null : editing ? save : () => setState(() => editing = true),
+          onPressed: busy
+              ? null
+              : editing
+              ? save
+              : () => setState(() => editing = true),
           child: Text(editing ? t('حفظ', 'Save') : t('تعديل', 'Edit')),
         ),
       ),
@@ -254,7 +284,9 @@ class _ResourceEditorState extends State<ResourceEditor> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(title: Text(title), trailing: const CloseButton()),
-            Flexible(child: AbsorbPointer(absorbing: !editing, child: editor())),
+            Flexible(
+              child: AbsorbPointer(absorbing: !editing, child: editor()),
+            ),
             if (widget.onDelete != null)
               TextButton(
                 onPressed: busy ? null : widget.onDelete,
@@ -267,19 +299,21 @@ class _ResourceEditorState extends State<ResourceEditor> {
     }
     return Scaffold(
       appBar: TrackHeader(
-              api: widget.api,
-              title: title,
-              selectable: ![
-                'users',
-                'projects',
-                'suppliers',
-                'roles',
-                'units',
-              ].contains(section),
-            ),
+        api: widget.api,
+        title: title,
+        selectable: ![
+          'users',
+          'projects',
+          'suppliers',
+          'roles',
+          'units',
+        ].contains(section),
+      ),
       body: Column(
         children: [
-          Expanded(child: AbsorbPointer(absorbing: !editing, child: editor())),
+          Expanded(
+            child: AbsorbPointer(absorbing: !editing, child: editor()),
+          ),
         ],
       ),
       bottomNavigationBar: widget.allowEdit ? action : null,
@@ -311,7 +345,9 @@ class _ResourceEditorState extends State<ResourceEditor> {
             GlassSwitchListTile(
               title: Text(t('أرشفة المشروع', 'Archive project')),
               value: values['archived'] == true,
-              onChanged: editing && !busy ? (v) => setState(() => values['archived'] = v) : null,
+              onChanged: editing && !busy
+                  ? (v) => setState(() => values['archived'] = v)
+                  : null,
             ),
         ],
         if (section == 'units') field('symbol', t('الرمز', 'Symbol')),
@@ -413,7 +449,12 @@ class _ResourceEditorState extends State<ResourceEditor> {
         if (section == 'roles')
           for (final permission in widget.profile['permissionCatalog'] ?? [])
             CheckboxListTile(
-              title: Text(permissionLabel(permission), textDirection: widget.api.locale == 'ar' ? TextDirection.rtl : TextDirection.ltr),
+              title: Text(
+                permissionLabel(permission),
+                textDirection: widget.api.locale == 'ar'
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+              ),
               value: (values['permissions'] as List).contains(permission),
               onChanged: (v) => setState(() {
                 final list = values['permissions'] as List;
@@ -544,7 +585,9 @@ class _ResourceLookupState extends State<ResourceLookup> {
       : SafeArea(
           top: false,
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .70),
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * .70,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -563,7 +606,11 @@ class _ResourceLookupState extends State<ResourceLookup> {
                   child: ListView(
                     shrinkWrap: true,
                     children: [
-                      if (busy && rows.isEmpty) const SkeletonCards(count: 3),
+                      if (busy && rows.isEmpty)
+                        const SkeletonCards(
+                          layout: SkeletonLayout.options,
+                          count: 3,
+                        ),
                       for (final row in rows)
                         ListTile(
                           title: Text(row['name']),
@@ -604,7 +651,13 @@ class _ResourceLookupState extends State<ResourceLookup> {
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: (MediaQuery.sizeOf(context).height * .70 - MediaQuery.viewInsetsOf(context).bottom).clamp(0.0, double.infinity).toDouble()),
+          constraints: BoxConstraints(
+            maxHeight:
+                (MediaQuery.sizeOf(context).height * .70 -
+                        MediaQuery.viewInsetsOf(context).bottom)
+                    .clamp(0.0, double.infinity)
+                    .toDouble(),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -632,7 +685,8 @@ class _ResourceLookupState extends State<ResourceLookup> {
                 ),
               ),
               const SizedBox(height: 8),
-              if (busy && rows.isEmpty) const SkeletonCards(count: 2),
+              if (busy && rows.isEmpty)
+                const SkeletonCards(layout: SkeletonLayout.options, count: 2),
               Flexible(
                 child: ListView.builder(
                   shrinkWrap: true,

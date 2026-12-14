@@ -319,7 +319,8 @@ class _AccountSettingsState extends State<AccountSettings> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (!ready && busy) const SkeletonCards(count: 4),
+        if (!ready && busy)
+          const SkeletonCards(layout: SkeletonLayout.settings, count: 4),
         if (ready && widget.deviceSwitch != null) widget.deviceSwitch!,
         if (error.isNotEmpty)
           Align(

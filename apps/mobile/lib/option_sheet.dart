@@ -162,7 +162,10 @@ class _OptionSheetState extends State<OptionSheet> {
                 if (busy && rows.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 16),
-                    child: SkeletonCards(count: 3),
+                    child: SkeletonCards(
+                      layout: SkeletonLayout.options,
+                      count: 3,
+                    ),
                   ),
                 if (widget.allowOther) ...[
                   ListTile(

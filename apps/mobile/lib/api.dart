@@ -8,6 +8,21 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+final Future<String> deviceModel = _readDeviceModel();
+Future<String> _readDeviceModel() async {
+  final fallback = Platform.isIOS ? 'iPhone' : 'Android';
+  try {
+    return await const MethodChannel(
+          'online.beyondtrack.app/device',
+        ).invokeMethod<String>('deviceModel') ??
+        fallback;
+  } on PlatformException {
+    return fallback;
+  } on MissingPluginException {
+    return fallback;
+  }
+}
+
 class ApiFailure implements Exception {
   final int status;
   final String message;
@@ -344,15 +359,7 @@ class TrackApi {
     request.followRedirects = false;
     if ((Platform.isIOS || Platform.isAndroid) &&
         const {'/api/auth/login', '/api/auth/otp'}.contains(uri.path)) {
-      String model = Platform.isIOS ? 'iPhone' : 'Android';
-      try {
-        model =
-            await const MethodChannel(
-              'online.beyondtrack.app/device',
-            ).invokeMethod<String>('deviceModel') ??
-            model;
-      } on PlatformException {
-      } on MissingPluginException {}
+      final model = await deviceModel;
       request.headers.set(
         HttpHeaders.userAgentHeader,
         'BeyondTrack/' + Uri.encodeComponent(model),
