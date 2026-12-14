@@ -627,10 +627,8 @@ class _ResourceLookupState extends State<ResourceLookup> {
                 child: TextField(
                   onChanged: searchMaterials,
                   textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: ar ? 'بحث' : 'Search',
-                  ),
+                  textAlignVertical: TextAlignVertical.center,
+                  decoration: searchDecoration(context, ar ? 'بحث' : 'Search'),
                 ),
               ),
               const SizedBox(height: 8),

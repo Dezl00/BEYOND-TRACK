@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'api.dart';
+import 'session_card.dart';
 import 'section_labels.dart';
 import 'track_header.dart';
 import 'track_widgets.dart';
@@ -12,12 +14,14 @@ class AccountSettings extends StatefulWidget {
     required this.title,
     required this.owner,
     this.deviceSwitch,
+    this.closeCurrent,
     this.manageSystem = false,
   });
   final TrackApi api;
   final String section, title;
   final bool owner, manageSystem;
   final Widget? deviceSwitch;
+  final Future<void> Function()? closeCurrent;
   @override
   State<AccountSettings> createState() => _AccountSettingsState();
 }
@@ -30,7 +34,15 @@ class _AccountSettingsState extends State<AccountSettings> {
   String t(String ar, String en) => widget.api.locale == 'ar' ? ar : en;
   bool busy = true, ready = false, otp = false;
   bool preferencesReady = false, systemDirty = false;
-  bool? originalOtp;
+  AppLifecycleListener? lifecycle;
+  Timer? refreshTimer;
+  @override
+  void dispose() {
+    refreshTimer?.cancel();
+    lifecycle?.dispose();
+    super.dispose();
+  }
+
   String error = '', current = '';
   String? next;
   final sessions = <Map>[], policies = <Map<String, dynamic>>[];
@@ -38,7 +50,42 @@ class _AccountSettingsState extends State<AccountSettings> {
   @override
   void initState() {
     super.initState();
+    if (security) {
+      final cached = widget.api.snapshot('/api/v1/pages/security');
+      if (cached != null) hydrate(null, cached, null, null);
+      refreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+        if (!busy &&
+            next == null &&
+            sessions.length <= 25 &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed &&
+            ModalRoute.of(context)?.isCurrent == true)
+          load();
+      });
+      lifecycle = AppLifecycleListener(
+        onResume: () {
+          if (!busy) load();
+        },
+      );
+    } else {
+      final preferences = widget.api.snapshot(_preferencesPath);
+      final system = includeSystem ? widget.api.snapshot(_systemPath) : null;
+      if (preferences != null && (!includeSystem || system != null)) {
+        hydrate(preferences, null, null, system);
+      }
+    }
     load();
+  }
+
+  static const _preferencesPath = '/api/v1/pages/notification-preferences';
+  static const _systemPath = '/api/v1/pages/system';
+
+  Future<Map?> _pending(String command) async {
+    try {
+      return await widget.api.pendingSettings?.call(command);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> load() async {
@@ -47,29 +94,44 @@ class _AccountSettingsState extends State<AccountSettings> {
       error = '';
     });
     try {
-      Map? pending, pendingSystem;
-      try {
-        if (!security)
-          pending = await widget.api.pendingSettings?.call('preferences');
-        if (includeSystem)
-          pendingSystem = await widget.api.pendingSettings?.call('settings');
-      } catch (_) {}
-      Map? res, sec, sys;
+      Map? pendingSystem;
       if (security) {
-        sec = await widget.api.page('/api/v1/pages/security', force: true);
+        final sec = await widget.api.page(
+          '/api/v1/pages/security',
+          force: true,
+          preview: (cached) {
+            if (mounted && !ready)
+              setState(() => hydrate(null, cached, null, null));
+          },
+        );
+        if (!mounted) return;
         preferencesReady = true;
+        hydrate(null, sec, null, null);
       } else {
-        res = await widget.api.page('/api/v1/pages/notification-preferences');
-        if (includeSystem) {
+        Future<Map?> readSystem() async {
+          if (!includeSystem) return null;
           try {
-            sys = await widget.api.page('/api/v1/pages/system');
+            return await widget.api.page(_systemPath);
           } catch (e) {
             error = e.toString();
+            return null;
           }
         }
+
+        final results = await Future.wait<Map?>([
+          widget.api.page(_preferencesPath),
+          readSystem(),
+          _pending('preferences'),
+          if (includeSystem) _pending('settings'),
+        ]);
+        if (!mounted) return;
+        if (includeSystem) pendingSystem = results[3];
+        if (includeSystem && results[1] == null) {
+          systemSettings = {};
+          systemPolicies.clear();
+        }
+        hydrate(results[0], null, results[2], results[1]);
       }
-      if (!mounted) return;
-      hydrate(res, sec, pending, sys);
       if (pendingSystem != null && includeSystem) {
         systemSettings = Map.of(pendingSystem);
         final saved = systemSettings.remove('policies') as List;
@@ -105,12 +167,20 @@ class _AccountSettingsState extends State<AccountSettings> {
     }
     if (sec != null) {
       otp = sec['otpEnabled'];
-      originalOtp = otp;
+      preferencesReady = true;
       current = sec['current'];
+      final incoming = (sec['sessions']['items'] as List).cast<Map>();
+      next = sec['sessions']['next'];
+      final ids = incoming.map((s) => s['id']).toSet();
+      final inactive = [
+        if (next == null)
+          for (final s in sessions)
+            if (!ids.contains(s['id'])) {...s, 'closed': true},
+      ];
       sessions
         ..clear()
-        ..addAll((sec['sessions']['items'] as List).cast<Map>());
-      next = sec['sessions']['next'];
+        ..addAll(incoming)
+        ..addAll(inactive);
     }
     if (pending != null) {
       final overrides = {
@@ -190,14 +260,6 @@ class _AccountSettingsState extends State<AccountSettings> {
         return;
       }
     }
-    if (security) {
-      await widget.api.call('/api/commands', {
-        'command': 'preferences',
-        'data': {'otpEnabled': otp},
-      });
-      if (mounted) Navigator.pop(context);
-      return;
-    }
     var systemSent = true;
     final savingSystem =
         includeSystem && systemDirty && systemSettings.isNotEmpty;
@@ -257,7 +319,8 @@ class _AccountSettingsState extends State<AccountSettings> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (widget.deviceSwitch != null) widget.deviceSwitch!,
+        if (!ready && busy) const SkeletonCards(count: 4),
+        if (ready && widget.deviceSwitch != null) widget.deviceSwitch!,
         if (error.isNotEmpty)
           Align(
             alignment: AlignmentDirectional.centerEnd,
@@ -272,33 +335,43 @@ class _AccountSettingsState extends State<AccountSettings> {
             toggle(
               t('التحقق بخطوتين', 'Two-step verification'),
               otp,
-              preferencesReady ? (v) => setState(() => otp = v) : null,
+              preferencesReady
+                  ? (v) => run(() async {
+                      final previous = otp;
+                      setState(() => otp = v);
+                      try {
+                        await widget.api.call('/api/commands', {
+                          'command': 'preferences',
+                          'data': {'otpEnabled': v},
+                        });
+                      } catch (_) {
+                        if (mounted) setState(() => otp = previous);
+                        rethrow;
+                      }
+                    })
+                  : null,
             ),
             for (final s in sessions)
-              ListTile(
-                title: Text(s['user_agent'] ?? ''),
-                subtitle: Text(
-                  [s['ip'], s['expires_at']].whereType<String>().join(' · '),
-                ),
-                trailing: s['id'] == current
-                    ? const Icon(Icons.check)
-                    : TextButton(
-                        child: Text(t('إنهاء', 'Revoke')),
-                        onPressed: busy
-                            ? null
-                            : () => run(
-                                () async {
-                                  await widget.api.call('/api/commands', {
-                                    'command': 'revoke-session',
-                                    'data': {'id': s['id']},
-                                  });
-                                  sessions.remove(s);
-                                },
-                                successMessage: t(
-                                  'تم إنهاء الجلسة',
-                                  'Session revoked',
-                                ),
-                              ),
+              SessionCard(
+                key: ValueKey(s['id']),
+                session: s,
+                current: s['id'] == current,
+                arabic: widget.api.locale == 'ar',
+                busy: busy,
+                onClose: s['id'] == current
+                    ? widget.closeCurrent
+                    : () => run(
+                        () async {
+                          await widget.api.call('/api/commands', {
+                            'command': 'revoke-session',
+                            'data': {'id': s['id']},
+                          });
+                          sessions[sessions.indexOf(s)] = {
+                            ...s,
+                            'closed': true,
+                          };
+                        },
+                        successMessage: t('تم إغلاق الجلسة', 'Session closed'),
                       ),
               ),
             if (next != null)
@@ -380,20 +453,6 @@ class _AccountSettingsState extends State<AccountSettings> {
                 systemDirty = true;
               }),
             ),
-            DropdownButtonFormField<int>(
-              initialValue: systemSettings['defaultTheme'],
-              decoration: InputDecoration(
-                labelText: t('المظهر الافتراضي', 'Default theme'),
-              ),
-              items: [
-                DropdownMenuItem(value: 0, child: Text(t('فاتح', 'Light'))),
-                DropdownMenuItem(value: 1, child: Text(t('داكن', 'Dark'))),
-              ],
-              onChanged: (v) => setState(() {
-                systemSettings['defaultTheme'] = v;
-                systemDirty = true;
-              }),
-            ),
             for (final p in systemPolicies)
               ExpansionTile(
                 title: Text(
@@ -419,13 +478,11 @@ class _AccountSettingsState extends State<AccountSettings> {
                 ],
               ),
           ],
-          FilledButton(
-            onPressed:
-                busy || !preferencesReady || (security && originalOtp == otp)
-                ? null
-                : () => run(save),
-            child: Text(t('حفظ', 'Save')),
-          ),
+          if (!security)
+            FilledButton(
+              onPressed: busy || !preferencesReady ? null : () => run(save),
+              child: Text(t('حفظ', 'Save')),
+            ),
         ],
       ],
     ),

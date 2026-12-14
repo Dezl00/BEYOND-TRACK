@@ -22,6 +22,51 @@ DateTimeRange? dateRangeFor(
   );
 }
 
+// Filter network and cached pages identically, using the day shown in the list.
+bool inPeriod(Map row, DateTimeRange? range) {
+  if (range == null) return true;
+  final raw = row['created_at']?.toString() ?? '';
+  final parsed = DateTime.tryParse(raw);
+  if (parsed == null) return false;
+  final day = raw.length == 10 ? parsed : riyadhDay(parsed);
+  return !day.isBefore(range.start) && !day.isAfter(range.end);
+}
+
+// Some server versions can return an unfiltered page. Follow newer pages
+// until a match, an older page, or the end of the cursor chain.
+Future<Map<String, dynamic>> readPeriodPage({
+  required String path,
+  required DateTimeRange range,
+  required Future<Map<String, dynamic>> Function(String) fetch,
+  required bool Function() current,
+}) async {
+  final uri = Uri.parse(path);
+  final seen = <String>{
+    if (uri.queryParameters['cursor'] != null) uri.queryParameters['cursor']!,
+  };
+  var target = path;
+  while (true) {
+    final data = await fetch(target);
+    if (!current()) return data;
+    final items = (data['items'] as List).cast<Map>();
+    final matches = items.where((row) => inPeriod(row, range)).toList();
+    final cursor = data['next'] as String?;
+    if (cursor == null || !seen.add(cursor))
+      return {...data, 'items': matches, 'next': null};
+    if (matches.isNotEmpty || items.isEmpty || seen.length >= 8)
+      return {...data, 'items': matches};
+    final first = DateTime.tryParse(
+      items.first['created_at']?.toString() ?? '',
+    );
+    if (first != null && riyadhDay(first).isBefore(range.start)) {
+      return {...data, 'items': matches, 'next': null};
+    }
+    target = uri
+        .replace(queryParameters: {...uri.queryParameters, 'cursor': cursor})
+        .toString();
+  }
+}
+
 mixin PeriodRefresh<T extends StatefulWidget> on State<T> {
   String get period;
   void reloadPeriod();
@@ -90,7 +135,9 @@ class PeriodButton extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           backgroundColor: palette.surfaceContainerLow,
           foregroundColor: palette.onSurface,
-          minimumSize: const Size(44, 44),
+          minimumSize: const Size(44, filterHeight),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
           side: BorderSide(
             color: selected ? palette.primary : palette.outlineVariant,
           ),
@@ -131,7 +178,11 @@ class SearchAndDate extends StatelessWidget {
           MediaQuery.textScalerOf(ctx).scale(12) > 15) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [search, const SizedBox(height: 6), button],
+          children: [
+            search,
+            const SizedBox(height: filterGap),
+            button,
+          ],
         );
       }
       return Row(
@@ -175,6 +226,15 @@ class TrackDateSheetState extends State<TrackDateSheet> {
         value == 'custom' ? DateTimeRange(start: from, end: to) : null,
       ),
     );
+  }
+
+  String selectedPeriodLabel(BuildContext context) {
+    final range = dateRangeFor(preset, null)!;
+    String format(DateTime d) =>
+        displayDate(context, d.toIso8601String().split('T').first);
+    return range.start == range.end
+        ? format(range.start)
+        : format(range.start) + ' – ' + format(range.end);
   }
 
   Future<void> choose(bool start) async {
@@ -251,6 +311,13 @@ class TrackDateSheetState extends State<TrackDateSheet> {
                             : Icons.radio_button_unchecked_rounded,
                       ),
                       title: Text(option.$2),
+                      subtitle:
+                          preset == option.$1 &&
+                              preset != 'all' &&
+                              preset != 'custom'
+                          ? Text(selectedPeriodLabel(context))
+                          : null,
+                      selected: preset == option.$1,
                       onTap: () => setState(() => preset = option.$1),
                     ),
                   if (preset == 'custom') ...[

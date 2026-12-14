@@ -91,6 +91,21 @@ private final class AccessibleSwitch: UISwitch {
   }
 }
 
+// Keep the system switch's intrinsic aspect ratio even in compact table rows.
+private final class SwitchHost: UIView {
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard let control = subviews.first as? UISwitch,
+          bounds.width > 0, bounds.height > 0 else { return }
+    let size = control.intrinsicContentSize
+    guard size.width > 0, size.height > 0 else { return }
+    let scale = min(1, bounds.width / size.width, bounds.height / size.height)
+    control.bounds = CGRect(origin: .zero, size: size)
+    control.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    control.transform = CGAffineTransform(scaleX: scale, y: scale)
+  }
+}
+
 private final class NativeGlassControl: NSObject, FlutterPlatformView {
   private let container: UIView
   private let channel: FlutterMethodChannel
@@ -98,7 +113,7 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
   private var actionButton: UIButton?
 
   init(frame: CGRect, id: Int64, args: Any?, messenger: FlutterBinaryMessenger, kind: GlassControlKind) {
-    container = UIView(frame: frame)
+    container = kind == .toggle ? SwitchHost(frame: frame) : UIView(frame: frame)
     container.backgroundColor = .clear
     container.overrideUserInterfaceStyle = ((args as? [String: Any])?["dark"] as? Bool ?? false) ? .dark : .light
     channel = FlutterMethodChannel(name: "NativeGlassControl_\(id)", binaryMessenger: messenger)
@@ -115,13 +130,9 @@ private final class NativeGlassControl: NSObject, FlutterPlatformView {
       control.semanticContentAttribute = (args as? [String: Any])?["rtl"] as? Bool == true ? .forceRightToLeft : .forceLeftToRight
       control.isOn = (args as? [String: Any])?["value"] as? Bool ?? false
       control.isEnabled = (args as? [String: Any])?["enabled"] as? Bool ?? true
-      control.translatesAutoresizingMaskIntoConstraints = false
       control.addTarget(self, action: #selector(toggleChanged), for: .valueChanged)
       container.addSubview(control)
-      NSLayoutConstraint.activate([
-        control.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-        control.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-      ])
+      container.setNeedsLayout()
       toggle = control
     } else {
       let button = UIButton(type: .system)

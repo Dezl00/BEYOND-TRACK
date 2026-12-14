@@ -16,7 +16,7 @@ void main() {
   });
   for (final rtl in [true, false]) {
     for (final start in [8.0, 100.0, 195.0, 380.0]) {
-      testWidgets('iOS drag follows finger and settles from $start rtl=$rtl', (
+      testWidgets('iOS back gesture respects right edge from $start rtl=$rtl', (
         t,
       ) async {
         t.view.devicePixelRatio = 1;
@@ -68,6 +68,13 @@ void main() {
             await t.pump(const Duration(milliseconds: 32));
           }
           final held = pos(b);
+          if (start < 342) {
+            expect(held, 0);
+            await g.up();
+            await t.pumpAndSettle();
+            expect(find.byKey(b), findsOneWidget);
+            continue;
+          }
           expect(held, closeTo(steps * 25 * sign, .01));
           expect(pos(a), closeTo(-sign * .30 * (390 - steps * 25), .01));
           await t.pump(const Duration(milliseconds: 250));
@@ -83,7 +90,7 @@ void main() {
           expect(find.byKey(b), commit ? findsNothing : findsOneWidget);
           expect(Navigator.of(ctx).userGestureInProgress, isFalse);
         }
-        expect(pos(a), 0);
+        if (start >= 342) expect(pos(a), 0);
       });
     }
   }

@@ -19,8 +19,10 @@ class RequestsList extends StatefulWidget {
     required this.arabic,
     required this.open,
     required this.active,
+    this.sources = const ['requests'],
   });
   final TrackApi api;
+  final List<String> sources;
   final String project;
   final bool arabic, active;
   final ValueChanged<String> open;
@@ -39,7 +41,11 @@ class _RequestsListState extends State<RequestsList>
   String datePreset = 'all';
   DateTimeRange? custom;
   DateTimeRange? get dates => dateRangeFor(period, custom);
-  List<int> statuses = List.generate(statusesEnglish.length, (i) => i);
+  late String source = widget.sources.first;
+  List<int> get sourceStatuses =>
+      departmentStatuses[source] ??
+      List.generate(statusesEnglish.length, (i) => i);
+  late List<int> statuses = sourceStatuses;
   final rows = <Map>[];
   String query = '', error = '';
   String? next;
@@ -72,12 +78,13 @@ class _RequestsListState extends State<RequestsList>
   }
 
   Future<void> load({bool reset = false, bool force = false}) async {
-    if (busy && !reset) return;
+    if (!reset && (busy || next == null)) return;
     retryReset = reset;
-    final fromDate = dates?.start, toDate = dates?.end;
+    final range = dates;
+    final fromDate = range?.start, toDate = range?.end;
     final version = ++generation;
     final path = sectionPath(
-      'requests',
+      source,
       widget.project,
       query: query,
       filters: {
@@ -109,11 +116,18 @@ class _RequestsListState extends State<RequestsList>
 
     try {
       apply(
-        await widget.api.page(
-          path,
-          force: force,
-          preview: reset && fromDate == null && toDate == null ? apply : null,
-        ),
+        range == null
+            ? await widget.api.page(
+                path,
+                force: force,
+                preview: reset ? apply : null,
+              )
+            : await readPeriodPage(
+                path: path,
+                range: range,
+                fetch: (url) => widget.api.page(url, force: force),
+                current: () => mounted && generation == version,
+              ),
       );
     } catch (e) {
       if (mounted && version == generation) {
@@ -159,6 +173,30 @@ class _RequestsListState extends State<RequestsList>
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
         child: Column(
           children: [
+            if (widget.sources.length > 1) ...[
+              DropdownButton<String>(
+                value: source,
+                isExpanded: true,
+                items: [
+                  for (final id in widget.sources)
+                    DropdownMenuItem(
+                      value: id,
+                      child: Text(
+                        (widget.arabic ? sectionArabic : sectionEnglish)[id] ??
+                            id,
+                      ),
+                    ),
+                ],
+                onChanged: (id) {
+                  if (id == null || id == source) return;
+                  source = id;
+                  status = null;
+                  statuses = sourceStatuses;
+                  load(reset: true);
+                },
+              ),
+              const SizedBox(height: filterGap),
+            ],
             SearchAndDate(
               custom: period == 'custom',
               search: LiveSearch(
@@ -186,7 +224,7 @@ class _RequestsListState extends State<RequestsList>
                 onPressed: chooseDateFilter,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: filterGap),
             StatusTabs(
               statuses: statuses,
               value: status,
@@ -226,7 +264,7 @@ class _RequestsListState extends State<RequestsList>
                   onPressed: () => load(reset: retryReset, force: true),
                   child: Text(t('إعادة المحاولة', 'Retry')),
                 ),
-              if (!busy && rows.isEmpty && error.isEmpty)
+              if (!busy && rows.isEmpty && error.isEmpty && next == null)
                 Text(t('لا توجد طلبات', 'No requests')),
               if (!busy && error.isEmpty && next != null)
                 TextButton(

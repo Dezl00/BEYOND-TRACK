@@ -43,6 +43,11 @@ const _queues = {
   'receipts',
 };
 
+List<String> requestSources(Set<String> navigation) =>
+    navigation.contains('requests')
+    ? const ['requests']
+    : _queues.where(navigation.contains).toList();
+
 List<String> allowedSections(Map profile) {
   final allowed = (profile['navigation'] as List)
       .map((item) => item['key'])
@@ -50,7 +55,7 @@ List<String> allowedSections(Map profile) {
       .toSet();
   return [
     for (final key in allowed)
-      if (sectionIcons.containsKey(key)) key,
+      if (sectionIcons.containsKey(key) && !_queues.contains(key)) key,
     if (allowed.contains('boq')) 'materials',
     if (allowed.contains('boq') && profile['canManageUnits'] == true) 'units',
   ];
@@ -91,6 +96,10 @@ class SectionDirectory extends StatelessWidget {
     final sections = allowedSections(
       profile,
     ).where((k) => !['settings', 'notifications'].contains(k)).toList();
+    if (sections.isEmpty)
+      return Center(
+        child: Text(arabic ? 'لا توجد أقسام إضافية' : 'No additional sections'),
+      );
     return GridView.builder(
       padding: EdgeInsets.fromLTRB(
         14,
@@ -191,7 +200,7 @@ class _SectionPageState extends State<SectionPage>
   final pendingActivation = <String, bool>{};
   bool get tabular => ['boq', 'materials'].contains(keyName);
   Map<String, String> get filters => {
-    if (notificationDates != null) ...{
+    if ((keyName != 'reports' || report) && notificationDates != null) ...{
       'from': notificationDates!.start.toIso8601String().split('T').first,
       'to': notificationDates!.end.toIso8601String().split('T').first,
     },
@@ -244,7 +253,9 @@ class _SectionPageState extends State<SectionPage>
             arabic: widget.api.locale == 'ar',
             preset: notificationDatePreset,
             dates: notificationDates,
-            title: keyName == 'notifications'
+            title: _queues.contains(keyName)
+                ? t('فلترة الطلبات حسب التاريخ', 'Filter requests by date')
+                : keyName == 'notifications'
                 ? t(
                     'فلترة الإشعارات حسب التاريخ',
                     'Filter notifications by date',
@@ -357,6 +368,7 @@ class _SectionPageState extends State<SectionPage>
   Future<void> load({bool more = false, bool force = false}) async {
     if (more && (busy || next == null)) return;
     final version = ++generation;
+    final range = keyName == 'reports' ? null : notificationDates;
     final base = sectionPath(
       keyName,
       selectedProject,
@@ -401,7 +413,18 @@ class _SectionPageState extends State<SectionPage>
     });
     try {
       apply(
-        await widget.api.page(path, force: force, preview: more ? null : apply),
+        range == null
+            ? await widget.api.page(
+                path,
+                force: force,
+                preview: more ? null : apply,
+              )
+            : await readPeriodPage(
+                path: path,
+                range: range,
+                fetch: (url) => widget.api.page(url, force: force),
+                current: () => mounted && generation == version,
+              ),
       );
     } catch (e) {
       if (mounted && version == generation) {
@@ -1126,7 +1149,9 @@ class _SectionPageState extends State<SectionPage>
       icon: const Icon(Icons.tune_rounded, size: 16),
       label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(48, 44),
+        minimumSize: const Size(48, filterHeight),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.standard,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         foregroundColor: scheme.onSurface,
         backgroundColor: scheme.surfaceContainerLow,
@@ -1257,7 +1282,7 @@ class _SectionPageState extends State<SectionPage>
 
   Widget reportFilterControls() => Wrap(
     spacing: 8,
-    runSpacing: 6,
+    runSpacing: filterGap,
     children: [
       periodButton(),
       filterButton(
@@ -1273,7 +1298,7 @@ class _SectionPageState extends State<SectionPage>
 
   Widget auditFilterControls() => Wrap(
     spacing: 8,
-    runSpacing: 6,
+    runSpacing: filterGap,
     children: [
       filterButton(
         selections['user']?.isNotEmpty == true
@@ -1345,7 +1370,9 @@ class _SectionPageState extends State<SectionPage>
               : null,
           backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
           foregroundColor: Theme.of(context).colorScheme.onSurface,
-          minimumSize: const Size(0, 44),
+          minimumSize: const Size(0, filterHeight),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
           padding: const EdgeInsets.symmetric(horizontal: 7),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
@@ -1465,7 +1492,7 @@ class _SectionPageState extends State<SectionPage>
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
           child: Column(
             children: [
-              if (keyName == 'notifications')
+              if (keyName == 'notifications' || _queues.contains(keyName))
                 SearchAndDate(
                   custom: period == 'custom',
                   button: periodButton(),
@@ -1477,7 +1504,7 @@ class _SectionPageState extends State<SectionPage>
                     changed: searchChanged,
                   ),
                 ),
-              if (keyName != 'notifications')
+              if (keyName != 'notifications' && !_queues.contains(keyName))
                 LiveSearch(
                   key: ValueKey(
                     'search:$keyName:${keyName == 'reports' && selectedProject.isEmpty ? 'projects' : 'items'}',
@@ -1487,16 +1514,14 @@ class _SectionPageState extends State<SectionPage>
                   typed: searchTyped,
                   changed: searchChanged,
                 ),
-              if (report)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: reportFilterControls(),
-                ),
-              if (keyName == 'audit')
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: auditFilterControls(),
-                ),
+              if (report ||
+                  keyName == 'audit' ||
+                  keyName == 'users' ||
+                  tabular ||
+                  _queues.contains(keyName))
+                const SizedBox(height: filterGap),
+              if (report) reportFilterControls(),
+              if (keyName == 'audit') auditFilterControls(),
               if (keyName == 'users')
                 Row(
                   children: [
@@ -1536,7 +1561,7 @@ class _SectionPageState extends State<SectionPage>
                           ),
                         ),
                       SizedBox(
-                        width: 60,
+                        width: keyName == 'audit' ? 60 : 68,
                         child: Text(
                           keyName == 'audit'
                               ? t('التاريخ', 'Date')
@@ -1572,7 +1597,9 @@ class _SectionPageState extends State<SectionPage>
                           foregroundColor: Theme.of(
                             context,
                           ).colorScheme.onSurface,
-                          minimumSize: const Size(44, 44),
+                          minimumSize: const Size(44, filterHeight),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.standard,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(8),
                           ),
@@ -1680,7 +1707,7 @@ class _SectionPageState extends State<SectionPage>
                     onPressed: load,
                     child: Text(t('إعادة المحاولة', 'Retry')),
                   ),
-                if (!busy && rows.isEmpty && error.isEmpty)
+                if (!busy && rows.isEmpty && error.isEmpty && next == null)
                   Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(t('لا توجد نتائج', 'No results')),

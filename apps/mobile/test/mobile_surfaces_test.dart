@@ -162,8 +162,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Two-step verification'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Save'));
-    await t.pumpAndSettle();
+    expect(find.text('Save'), findsNothing);
     expect(api.commands.single['data'], {'otpEnabled': true});
   });
   for (final ar in [true, false])
@@ -265,50 +264,37 @@ void main() {
     },
   );
 
-  testWidgets(
-    'notification preferences include system controls with numeric theme and no project header',
-    (tester) async {
-      final api = SettingsApi()..locale = 'en';
-      addTearDown(api.client.close);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: AccountSettings(
-            api: api,
-            section: 'notification-preferences',
-            title: 'Notifications',
-            owner: true,
-            manageSystem: true,
-          ),
+  testWidgets('notification preferences omit theme and project controls', (
+    tester,
+  ) async {
+    final api = SettingsApi()..locale = 'en';
+    addTearDown(api.client.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountSettings(
+          api: api,
+          section: 'notification-preferences',
+          title: 'Notifications',
+          owner: true,
+          manageSystem: true,
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('All projects'), findsNothing);
-      await tester.scrollUntilVisible(
-        find.byType(DropdownButtonFormField<int>),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(
-        tester
-            .widget<DropdownButtonFormField<int>>(
-              find.byType(DropdownButtonFormField<int>),
-            )
-            .initialValue,
-        0,
-      );
-      await tester.scrollUntilVisible(
-        find.text('Save'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      expect(api.commands, hasLength(1));
-      expect(api.commands.single['data'], isNot(contains('otpEnabled')));
-      expect(api.commands.last['command'], 'preferences');
-      expect(tester.takeException(), isNull);
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('All projects'), findsNothing);
+    expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Save'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(api.commands, hasLength(1));
+    expect(api.commands.single['data'], isNot(contains('otpEnabled')));
+    expect(api.commands.last['command'], 'preferences');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('multi selection stays open and returns only on apply', (
     tester,

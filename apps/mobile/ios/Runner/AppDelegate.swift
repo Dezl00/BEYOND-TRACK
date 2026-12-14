@@ -28,6 +28,7 @@ import UIKit
       }
     }
     switch call.method {
+    case "deviceModel": result(UIDevice.current.model)
     case "appearance":
       let style: UIUserInterfaceStyle = (args["dark"] as? Bool ?? false) ? .dark : .light
       for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {

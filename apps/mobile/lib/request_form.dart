@@ -38,9 +38,27 @@ class RequestForm extends StatefulWidget {
   State<RequestForm> createState() => _RequestFormState();
 }
 
+// Protect notes immediately, even if a swipe ends before PopScope rebuilds.
+class _NotesGuard extends PopEntry<bool> {
+  @override
+  final ValueNotifier<bool> canPopNotifier = ValueNotifier(true);
+}
+
 class _RequestFormState extends State<RequestForm> {
   final lines = <String, Map<String, String>>{};
   final scope = TextEditingController();
+  final notesGuard = _NotesGuard();
+  ModalRoute<bool>? formRoute;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of<bool>(context);
+    if (route == formRoute) return;
+    formRoute?.unregisterPopEntry(notesGuard);
+    formRoute = route;
+    formRoute?.registerPopEntry(notesGuard);
+  }
+
   late var project = (id: widget.project, name: widget.api.project.value.name);
   String requiredBy = '';
   bool restoreFailed = false,
@@ -53,6 +71,9 @@ class _RequestFormState extends State<RequestForm> {
   @override
   void initState() {
     super.initState();
+    scope.addListener(
+      () => notesGuard.canPopNotifier.value = scope.text.isEmpty,
+    );
     restore();
   }
 
@@ -84,6 +105,8 @@ class _RequestFormState extends State<RequestForm> {
 
   @override
   void dispose() {
+    formRoute?.unregisterPopEntry(notesGuard);
+    notesGuard.canPopNotifier.dispose();
     scope.dispose();
     super.dispose();
   }
@@ -164,17 +187,20 @@ class _RequestFormState extends State<RequestForm> {
     );
   }
 
+  bool leaving = false;
+  bool get hasDraftFields =>
+      ready &&
+      (restored ||
+          selectedProject ||
+          lines.isNotEmpty ||
+          requiredBy.isNotEmpty);
   Future<void> leave() async {
-    if (busy) return;
-    if (!ready ||
-        !(restored ||
-            selectedProject ||
-            lines.isNotEmpty ||
-            scope.text.isNotEmpty ||
-            requiredBy.isNotEmpty)) {
+    if (busy || leaving || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!hasDraftFields && scope.text.isEmpty) {
       Navigator.pop(context, false);
       return;
     }
+    leaving = true;
     final save = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -197,6 +223,7 @@ class _RequestFormState extends State<RequestForm> {
         ],
       ),
     );
+    leaving = false;
     if (save == null || !mounted) return;
     setState(() => busy = true);
     try {
@@ -295,7 +322,7 @@ class _RequestFormState extends State<RequestForm> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return PopScope(
-      canPop: false,
+      canPop: !busy && !hasDraftFields,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) leave();
       },
@@ -543,7 +570,7 @@ class _QuantityState extends State<_Quantity> {
     textDirection: TextDirection.ltr,
     child: Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -564,6 +591,8 @@ class _QuantityState extends State<_Quantity> {
                     isDense: true,
                     filled: false,
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
                     hintText: widget.arabic ? 'الكمية' : 'Qty',
                   ),

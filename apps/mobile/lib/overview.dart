@@ -40,6 +40,7 @@ class _OverviewState extends State<Overview>
   );
   bool returning = false;
   Future<void> finishTab(bool commit) async {
+    final source = active;
     final target = commit ? back.value.sign : 0.0;
     returning = true;
     try {
@@ -50,7 +51,8 @@ class _OverviewState extends State<Overview>
             curve: Curves.easeOutCubic,
           )
           .orCancel;
-      if (mounted && commit) select('home');
+      if (mounted && commit && source == active && GlassScope.visible(context))
+        previousTab();
     } on TickerCanceled {
       return;
     } finally {
@@ -61,7 +63,17 @@ class _OverviewState extends State<Overview>
     }
   }
 
-  String active = 'home';
+  final history = <String>['home'];
+  String get active => history.last;
+  String? get previous =>
+      history.length > 1 ? history[history.length - 2] : null;
+
+  void previousTab() {
+    if (previous == null || ModalRoute.of(context)?.isCurrent != true) return;
+    setState(() => history.removeLast());
+    if (active == 'home') refreshHome();
+  }
+
   final visited = {'home'};
   int generation = 0;
   Map<String, dynamic>? dashboard;
@@ -76,7 +88,7 @@ class _OverviewState extends State<Overview>
   String t(String ar, String en) => widget.arabic ? ar : en;
   List<String> get tabs => [
     'home',
-    if (navigation.contains('requests')) 'requests',
+    if (requestSources(navigation).isNotEmpty) 'requests',
     'sections',
     'account',
   ];
@@ -111,8 +123,12 @@ class _OverviewState extends State<Overview>
     final selected = project;
     final paths = <String>{
       '/api/options?resource=projects',
-      for (final key in {...navigation, ...allowedSections(widget.profile)})
-        if (key != 'settings') sectionPath(key, selected),
+      for (final key in {
+        ...allowedSections(widget.profile),
+        ...requestSources(navigation),
+        if (navigation.contains('dashboard')) 'dashboard',
+      })
+        sectionPath(key, selected),
       if (navigation.contains('notifications')) '/api/v1/pages/notifications',
       '/api/v1/pages/security',
       '/api/v1/pages/notification-preferences',
@@ -251,7 +267,12 @@ class _OverviewState extends State<Overview>
     setState(() {
       visited.removeWhere((item) => !tabs.contains(item));
       visited.add(key);
-      active = key;
+      if (key == 'home') {
+        history.clear();
+      } else {
+        history.remove(key);
+      }
+      history.add(key);
     });
     if (key == 'home') refreshHome();
   }
@@ -346,7 +367,15 @@ class _OverviewState extends State<Overview>
     const barHeight = 58.0;
     final selected = tabs.indexOf(tab);
     final showAdd = canCreate && widget.queue != null;
-    void selectIndex(int index) => select(tabs[index]);
+    void selectIndex(int index) {
+      if (!mounted ||
+          returning ||
+          back.value != 0 ||
+          ModalRoute.of(context)?.isCurrent != true)
+        return;
+      select(tabs[index]);
+    }
+
     const blue = Color(0xff0759ea);
     final tabInk = Theme.of(context).brightness == Brightness.dark
         ? const Color(0xff92baff)
@@ -364,9 +393,9 @@ class _OverviewState extends State<Overview>
       'account': 'person.crop.circle',
     };
     return PopScope(
-      canPop: active == 'home' || active == 'notifications',
+      canPop: previous == null,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) select('home');
+        if (!popped && !returning && showNavigation) previousTab();
       },
       child: Scaffold(
         extendBody: ios,
@@ -625,7 +654,7 @@ class _OverviewState extends State<Overview>
         body: BackDrag(
           begin: () =>
               ios &&
-              active != 'home' &&
+              previous != null &&
               !returning &&
               ModalRoute.of(context)!.isCurrent,
           update: (dx) => back.value = dx,
@@ -634,7 +663,10 @@ class _OverviewState extends State<Overview>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                for (final key in visited)
+                for (final key in [
+                  ...visited.where((key) => key != active),
+                  active,
+                ])
                   AnimatedBuilder(
                     key: ValueKey(key),
                     animation: back,
@@ -674,7 +706,7 @@ class _OverviewState extends State<Overview>
                     ),
                     builder: (_, child) {
                       final dx = back.value;
-                      final behind = key == 'home' && key != active && dx != 0;
+                      final behind = key == previous && dx != 0;
                       return Offstage(
                         offstage: key != active && !behind,
                         child: FractionalTranslation(
@@ -702,7 +734,8 @@ class _OverviewState extends State<Overview>
     'account' => widget.account,
     'sections' => _sectionsBody(),
     'requests' => RequestsList(
-      key: ValueKey(project),
+      key: ValueKey((project, requestSources(navigation).join(','))),
+      sources: requestSources(navigation),
       api: widget.api,
       project: project,
       active: active == 'requests',

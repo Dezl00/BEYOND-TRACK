@@ -55,10 +55,72 @@ private final class TabHost: UIView {
         }
         let parent = responder as? UIViewController
         parent?.addChild(tabs)
-        tabs.view.frame = bounds
-        tabs.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        tabs.view.autoresizingMask = []
         addSubview(tabs.view)
         if let parent = parent { tabs.didMove(toParent: parent) }
+        setNeedsLayout()
+    }
+
+    // UIKit lays out a floating capsule inside a taller tab bar. Measure in
+    // controller coordinates so a previous host transform cannot accumulate.
+    private func capsule(in root: UIView) -> CGRect {
+        let bar = tabs.tabBar
+        let frame = bar.convert(bar.bounds, to: root)
+        var best: CGRect?
+        var pending = bar.subviews
+        while let view = pending.popLast() {
+            guard !view.isHidden, view.alpha > 0 else { continue }
+            let rect = view.convert(view.bounds, to: root)
+            guard rect.width > frame.width * 0.55 else { continue }
+            // Ignore individual tabs, selected-item highlights and full backgrounds.
+            if rect.height >= 44, rect.height <= 76,
+               rect.width < frame.width - 2,
+               abs(rect.midX - frame.midX) < 2,
+               rect.intersects(frame),
+               rect.width * rect.height > (best.map { $0.width * $0.height } ?? 0) {
+                best = rect
+            }
+            pending.append(contentsOf: view.subviews)
+        }
+        if let best = best { return best }
+        // A compact bar can itself be the visible control.
+        if frame.height >= 44 && frame.height <= 68 { return frame }
+        let inset = max(0, min(20, frame.height - 62))
+        return CGRect(x: frame.minX + inset, y: frame.minY,
+                      width: frame.width - 2 * inset, height: min(62, frame.height))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0,
+              let root = tabs.viewIfLoaded, root.superview === self else { return }
+        // Give the controller space for its own bottom margin. Fit the glass
+        // into the same 58pt row as the independent button without stretching icons.
+        let depth = max(112, bounds.height)
+        var width = root.bounds.width > 0 ? root.bounds.width : bounds.width
+        for _ in 0..<3 {
+            let size = CGSize(width: width, height: depth)
+            if root.bounds.size != size {
+                root.bounds = CGRect(origin: .zero, size: size)
+                root.setNeedsLayout()
+            }
+            root.layoutIfNeeded()
+            let rect = capsule(in: root)
+            guard rect.width > 0, rect.height > 0 else { return }
+            let scale = bounds.height / rect.height
+            let delta = bounds.width / scale - rect.width
+            if abs(delta) > 0.5 && width + delta > 0 {
+                width += delta
+            } else {
+                width = 0
+            }
+            let transform = CGAffineTransform(scaleX: scale, y: scale)
+            let center = CGPoint(x: bounds.midX + (root.bounds.midX - rect.midX) * scale,
+                                 y: bounds.midY + (root.bounds.midY - rect.midY) * scale)
+            if root.transform != transform { root.transform = transform }
+            if root.center != center { root.center = center }
+            if width == 0 { break }
+        }
     }
 }
 
@@ -463,12 +525,26 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 		return mask.withRenderingMode(.alwaysTemplate)
 	}
 
-	// MARK: - Delegate
+	// Only forward a user selection. Installing controllers during route
+    // restoration can transiently select the first tab.
+    private var requestedIndex: Int?
+
+    private func notifySelection(_ index: Int) {
+        guard requestedIndex == index, viewIfLoaded?.window != nil else { return }
+        requestedIndex = nil
+        guard config.selectedIndex != index else { return }
+        config.selectedIndex = index
+        channel.invokeMethod("valueChanged", arguments: ["index": index])
+    }
+
+    // MARK: - Delegate
 	func tabBarController(
 		_ tabBarController: UITabBarController,
 		shouldSelect viewController: UIViewController
 	) -> Bool {
-		if viewController.tabBarItem.tag == 99 {
+		if #available(iOS 27.0, *) { return true }
+        requestedIndex = viewController.tabBarItem.tag
+        if viewController.tabBarItem.tag == 99 {
 			channel.invokeMethod("actionButtonPressed", arguments: nil)
 			return false
 		}
@@ -479,11 +555,8 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 		_ tabBarController: UITabBarController,
 		didSelect viewController: UIViewController
 	) {
-		let tag = viewController.tabBarItem.tag
-		if tag != 99 {
-			config.selectedIndex = tag
-			channel.invokeMethod("valueChanged", arguments: ["index": tag])
-		}
+		if #available(iOS 27.0, *) { return }
+        notifySelection(viewController.tabBarItem.tag)
 	}
 
 	@available(iOS 18.0, *)
@@ -491,7 +564,8 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 		_ tabBarController: UITabBarController,
 		shouldSelectTab tab: UITab
 	) -> Bool {
-		if tab.identifier == Self.actionTabIdentifier {
+		if let index = tab.userInfo as? Int { requestedIndex = index }
+        if tab.identifier == Self.actionTabIdentifier {
 			channel.invokeMethod("actionButtonPressed", arguments: nil)
 			return false
 		}
@@ -505,7 +579,6 @@ class LiquidGlassTabBarController: UITabBarController, UITabBarControllerDelegat
 		previousTab: UITab?
 	) {
 		guard let index = selectedTab.userInfo as? Int else { return }
-		config.selectedIndex = index
-		channel.invokeMethod("valueChanged", arguments: ["index": index])
+		notifySelection(index)
 	}
 }

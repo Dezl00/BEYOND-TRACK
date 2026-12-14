@@ -342,6 +342,22 @@ class TrackApi {
     final sendingSession = session;
     final request = await client.openUrl(data == null ? 'GET' : 'POST', uri);
     request.followRedirects = false;
+    if ((Platform.isIOS || Platform.isAndroid) &&
+        const {'/api/auth/login', '/api/auth/otp'}.contains(uri.path)) {
+      String model = Platform.isIOS ? 'iPhone' : 'Android';
+      try {
+        model =
+            await const MethodChannel(
+              'online.beyondtrack.app/device',
+            ).invokeMethod<String>('deviceModel') ??
+            model;
+      } on PlatformException {
+      } on MissingPluginException {}
+      request.headers.set(
+        HttpHeaders.userAgentHeader,
+        'BeyondTrack/' + Uri.encodeComponent(model),
+      );
+    }
     request.headers.set('Origin', origin.origin);
     request.cookies.add(Cookie('bt-locale', locale));
     if (sendingSession != null)

@@ -48,7 +48,7 @@ class MemoryDraft extends SubmissionQueue {
 }
 
 void main() {
-  testWidgets('full width swipe respects draft confirmation on iOS', (t) async {
+  testWidgets('right edge swipe respects draft confirmation on iOS', (t) async {
     final api = FormApi()..locale = 'en';
     addTearDown(api.client.close);
     final queue = MemoryDraft(api);
@@ -71,7 +71,7 @@ void main() {
     openRequestForm(ctx, api, queue, 'north', false);
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).first, 'Keep me');
-    await t.dragFrom(const Offset(320, 35), const Offset(350, 0));
+    await t.dragFrom(const Offset(790, 35), const Offset(-350, 0));
     await t.pumpAndSettle();
     expect(find.text('Leave this request?'), findsOneWidget);
     await t.tap(find.text('Save draft'));

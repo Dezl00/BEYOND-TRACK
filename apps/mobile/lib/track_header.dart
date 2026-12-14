@@ -210,26 +210,11 @@ class _ProjectPickerState extends State<_ProjectPicker> {
           child: TextField(
             controller: search,
             onChanged: searchChanged,
-            decoration: InputDecoration(
-              hintText: widget.arabic ? 'بحث' : 'Search',
-              prefixIcon: const Icon(Icons.search),
-              filled: true,
-              fillColor: scheme.surfaceContainerLow,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(13),
-                borderSide: BorderSide(color: scheme.outlineVariant, width: .8),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(13),
-                borderSide: BorderSide(color: scheme.outlineVariant, width: .8),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(13),
-                borderSide: BorderSide(
-                  color: scheme.primary.withValues(alpha: .65),
-                ),
-              ),
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            textAlignVertical: TextAlignVertical.center,
+            textInputAction: TextInputAction.search,
+            decoration: searchDecoration(
+              context,
+              widget.arabic ? 'بحث' : 'Search',
             ),
           ),
         ),

@@ -711,7 +711,7 @@ export const en = {
     "import": "The import file does not match the template or contains invalid data.",
     "hierarchy": "The item hierarchy or project is invalid.",
     "service": "The service is currently unavailable.",
-    "password": "Use 12–72 characters, including a letter and a number, up to 72 bytes.",
+    "password": "Use at least 8 characters. Digits alone are allowed. Maximum 72 bytes.",
     "passwordMatch": "The passwords do not match.",
     "date": "Invalid date.",
     "required": "This field is required.",

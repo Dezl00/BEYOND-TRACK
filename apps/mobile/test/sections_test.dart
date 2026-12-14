@@ -195,7 +195,7 @@ void main() {
     await tester.tap(tab('Account'));
     await tester.pumpAndSettle();
     expect(find.text('Profile'), findsOneWidget);
-    await tester.dragFrom(const Offset(360, 215), const Offset(320, 0));
+    await tester.dragFrom(const Offset(790, 215), const Offset(-320, 0));
     await tester.pumpAndSettle();
     expect(find.text('Profile'), findsNothing);
     expect(find.text('Hello'), findsOneWidget);
@@ -299,27 +299,26 @@ void main() {
     },
   );
   testWidgets(
-    'department-only role has a home and can open its assigned section without a dashboard grant',
+    'department-only role reaches its authorized queue through Requests',
     (tester) async {
       final api = FakeApi()..locale = 'en';
       await tester.pumpWidget(shell(api, ['technical', 'settings']));
       await tester.pumpAndSettle();
-      expect(tab('Requests'), findsNothing);
+      expect(tab('Requests'), findsOneWidget);
       expect(find.text('Request statistics'), findsNothing);
       await tester.tap(tab('Sections'));
       await tester.pumpAndSettle();
-      expect(find.text('Technical Office'), findsOneWidget);
+      expect(find.text('Technical Office'), findsNothing);
       api.delay = Completer<void>();
-      await tester.tap(find.text('Technical Office'));
+      await tester.tap(tab('Requests'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byType(SectionPage), findsOneWidget);
+      expect(find.byType(RequestsList), findsOneWidget);
       expect(find.byType(SkeletonCards), findsOneWidget);
       api.delay!.complete();
       await tester.pumpAndSettle();
       expect(find.text('PO-21'), findsOneWidget);
       expect(api.paths, ['/api/v1/pages/technical']);
-      await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(tab('Account'));
       await tester.pumpAndSettle();

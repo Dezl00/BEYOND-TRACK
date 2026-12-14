@@ -53,12 +53,10 @@ class _GlassSwitchState extends State<GlassSwitch> {
   @override
   Widget build(BuildContext context) {
     final isEnabled = widget.onChanged != null;
-    final nativeIOS =
-        defaultTargetPlatform == TargetPlatform.iOS &&
-        GlassScope.visible(context);
+    final nativeIOS = defaultTargetPlatform == TargetPlatform.iOS;
     return BackSwipeExclusion(
       child: SizedBox(
-        width: 58,
+        width: 68,
         height: 48,
         child: nativeIOS
             ? Semantics(
@@ -68,26 +66,28 @@ class _GlassSwitchState extends State<GlassSwitch> {
                     ? () => widget.onChanged!(!widget.value)
                     : null,
                 excludeSemantics: true,
-                child: UiKitView(
-                  viewType: 'NativeGlassSwitch',
-                  creationParams: config,
-                  creationParamsCodec: const StandardMessageCodec(),
-                  onPlatformViewCreated: (id) {
-                    if (!mounted) return;
-                    final bridge = MethodChannel('NativeGlassControl_$id');
-                    channel = bridge;
-                    bridge.setMethodCallHandler((call) async {
-                      if (mounted && call.method == 'changed') {
-                        widget.onChanged?.call(call.arguments as bool);
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (mounted)
-                            bridge.invokeMethod<void>('update', config);
-                        });
-                        WidgetsBinding.instance.scheduleFrame();
-                      }
-                    });
-                    bridge.invokeMethod<void>('update', config);
-                  },
+                child: ClipRect(
+                  child: UiKitView(
+                    viewType: 'NativeGlassSwitch',
+                    creationParams: config,
+                    creationParamsCodec: const StandardMessageCodec(),
+                    onPlatformViewCreated: (id) {
+                      if (!mounted) return;
+                      final bridge = MethodChannel('NativeGlassControl_$id');
+                      channel = bridge;
+                      bridge.setMethodCallHandler((call) async {
+                        if (mounted && call.method == 'changed') {
+                          widget.onChanged?.call(call.arguments as bool);
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted)
+                              bridge.invokeMethod<void>('update', config);
+                          });
+                          WidgetsBinding.instance.scheduleFrame();
+                        }
+                      });
+                      bridge.invokeMethod<void>('update', config);
+                    },
+                  ),
                 ),
               )
             : Stack(
@@ -548,6 +548,34 @@ class _TrackToastBannerState extends State<_TrackToastBanner> {
   }
 }
 
+const filterHeight = 44.0;
+const filterGap = 8.0;
+
+InputDecoration searchDecoration(BuildContext context, String hint) {
+  final scheme = Theme.of(context).colorScheme;
+  final border = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(10),
+    borderSide: BorderSide(color: scheme.outlineVariant),
+  );
+  return InputDecoration(
+    hintText: hint,
+    filled: false,
+    isDense: true,
+    constraints: const BoxConstraints.tightFor(height: filterHeight),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+    prefixIconConstraints: const BoxConstraints(
+      minWidth: 38,
+      minHeight: filterHeight,
+    ),
+    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+    border: border,
+    enabledBorder: border,
+    focusedBorder: border.copyWith(
+      borderSide: BorderSide(color: scheme.primary),
+    ),
+  );
+}
+
 class LiveSearch extends StatefulWidget {
   const LiveSearch({
     super.key,
@@ -578,9 +606,9 @@ class _LiveSearchState extends State<LiveSearch> {
   Widget build(BuildContext context) {
     final arabic = Directionality.of(context) == TextDirection.rtl;
     final font = arabic ? 'IBM Plex Sans Arabic' : 'IBM Plex Sans';
-    final scheme = Theme.of(context).colorScheme;
     return TextField(
       controller: controller,
+      textAlignVertical: TextAlignVertical.center,
       style: TextStyle(fontSize: 13, fontFamily: font),
       textInputAction: TextInputAction.search,
       onChanged: (v) {
@@ -591,31 +619,7 @@ class _LiveSearchState extends State<LiveSearch> {
           () => widget.changed(v.trim()),
         );
       },
-      decoration: InputDecoration(
-        hintText: arabic ? 'بحث' : 'Search',
-        hintStyle: TextStyle(fontFamily: font),
-        isDense: true,
-        filled: true,
-        fillColor: scheme.surfaceContainerLow,
-        contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
-        prefixIconConstraints: const BoxConstraints(
-          minWidth: 36,
-          minHeight: 36,
-        ),
-        prefixIcon: const Icon(Icons.search_rounded, size: 18),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.outlineVariant, width: 0.8),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.outlineVariant, width: 0.8),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.primary.withValues(alpha: .65)),
-        ),
-      ),
+      decoration: searchDecoration(context, widget.label),
     );
   }
 }
@@ -858,11 +862,13 @@ class _StatusTabsState extends State<StatusTabs> {
                         borderRadius: BorderRadius.circular(18),
                         onTap: () => widget.changed(id),
                         child: AnimatedContainer(
+                          height: filterHeight,
+                          alignment: Alignment.center,
                           duration: const Duration(milliseconds: 190),
                           curve: Curves.easeOutCubic,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: 8,
+                            vertical: 0,
                           ),
                           decoration: BoxDecoration(
                             color: selected

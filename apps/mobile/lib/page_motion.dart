@@ -70,8 +70,12 @@ class BackSwipeExclusion extends StatelessWidget {
 }
 
 class _PageDrag extends HorizontalDragGestureRecognizer {
+  static const edgeWidth = 48.0;
+  late double Function() rightEdge;
+  bool restrictToRight = false;
   @override
   bool isPointerAllowed(PointerEvent event) =>
+      (!restrictToRight || event.localPosition.dx >= rightEdge() - edgeWidth) &&
       !BackSwipeExclusion._pointers.contains(event.pointer) &&
       super.isPointerAllowed(event);
 }
@@ -113,7 +117,9 @@ class _BackDragState extends State<BackDrag> {
       _PageDrag: GestureRecognizerFactoryWithHandlers<_PageDrag>(
         _PageDrag.new,
         (g) {
+          g.rightEdge = () => context.size!.width;
           g
+            ..restrictToRight = Theme.of(context).platform == TargetPlatform.iOS
             ..dragStartBehavior = DragStartBehavior.down
             ..onStart = (_) {
               width = context.size!.width;
@@ -124,8 +130,8 @@ class _BackDragState extends State<BackDrag> {
               if (!dragging) return;
               final step = d.delta.dx / width;
               final next = signedDistance + step;
-              signedDistance = (next * signedDistance < 0 ? 0.0 : next)
-                  .clamp(-.9999, .9999)
+              signedDistance = next
+                  .clamp(-.9999, g.restrictToRight ? 0.0 : .9999)
                   .toDouble();
               widget.update(signedDistance);
             }
@@ -160,7 +166,8 @@ class InteractivePageMotion extends PageTransitionsBuilder {
     Widget child,
   ) {
     final direction = _direction(route.navigator!);
-    final normal = Directionality.of(context) == TextDirection.rtl ? -1.0 : 1.0;
+    // Match the physical right-edge back gesture in both languages.
+    const normal = -1.0;
     return AnimatedBuilder(
       animation: Listenable.merge([direction, animation, secondaryAnimation]),
       child: child,

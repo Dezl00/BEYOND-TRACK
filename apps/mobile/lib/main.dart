@@ -3,6 +3,7 @@ import 'sections.dart';
 import 'track_widgets.dart';
 import 'page_motion.dart';
 import 'account_settings.dart';
+import 'first_password.dart';
 
 import 'submissions.dart';
 import 'dart:async';
@@ -401,7 +402,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   Timer? syncTimer;
   void startSync() {
     final session = api.session;
-    if (profile == null || session == null) return;
+    if (profile == null ||
+        session == null ||
+        profile!['force_password_change'] == true)
+      return;
     openPendingLink();
     if (queue?.session != session ||
         queue?.user != profile!['id'] ||
@@ -484,8 +488,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
 
   Future<Map<String, dynamic>> loadProfile() async {
     final me = await api.page('/api/v1/pages/me', force: true);
-    if (me['force_password_change'] != true &&
-        (me['navigation'] as List).any((item) => item['key'] == 'dashboard')) {
+    if (me['force_password_change'] == true) return me;
+    if ((me['navigation'] as List).any((item) => item['key'] == 'dashboard')) {
       // On a first visit keep the sign-in/unlock screen until the dashboard is ready.
       try {
         await api.prepare(sectionPath('dashboard', api.project.value.id));
@@ -673,6 +677,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       ),
     );
     if (yes != true) return;
+    await endSession();
+  }
+
+  Future<void> endSession() async {
     try {
       bool offline = false;
       try {
@@ -708,6 +716,10 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final scheme = trackColors(dark);
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: scheme.outlineVariant),
+    );
     return MaterialApp(
       navigatorObservers: [glassRoutes],
       scaffoldMessengerKey: messenger,
@@ -876,11 +888,18 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           labelStyle: TextStyle(color: scheme.onSurface),
         ),
         inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: scheme.surfaceContainerLow,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(9),
-            borderSide: BorderSide.none,
+          filled: false,
+          border: fieldBorder,
+          enabledBorder: fieldBorder,
+          disabledBorder: fieldBorder,
+          focusedBorder: fieldBorder.copyWith(
+            borderSide: BorderSide(color: scheme.primary, width: 1.5),
+          ),
+          errorBorder: fieldBorder.copyWith(
+            borderSide: BorderSide(color: scheme.error),
+          ),
+          focusedErrorBorder: fieldBorder.copyWith(
+            borderSide: BorderSide(color: scheme.error, width: 1.5),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
@@ -902,7 +921,13 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
           builder: (ctx) => profile == null
               ? login(ctx)
               : profile!['force_password_change'] == true
-              ? account(ctx)
+              ? FirstPasswordPage(
+                  key: ValueKey(profile!['id']),
+                  arabic: locale == 'ar',
+                  save: savePassword,
+                  refresh: refreshAfterPassword,
+                  logout: () => logout(ctx),
+                )
               : Overview(
                   key: ValueKey(profile!['id']),
                   api: api,
@@ -1082,6 +1107,25 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     ],
   );
 
+  Future<void> savePassword(String current, String next) async {
+    await api.call('/api/commands', {
+      'command': 'password',
+      'data': {'current': current, 'password': next},
+    });
+  }
+
+  Future<void> refreshAfterPassword() async {
+    final session = api.session;
+    final me = await loadProfile();
+    if (!mounted || session != api.session) return;
+    if (me['force_password_change'] == true) {
+      throw StateError(t('تعذر تحديث الحساب', 'Could not refresh account'));
+    }
+    updateHome(() => profile = me);
+    startSync();
+    unawaited(restorePush());
+  }
+
   Future<void> changePassword(BuildContext context) async {
     String current = '', next = '';
     final confirmed = await showTrackSheet<bool>(
@@ -1109,6 +1153,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
               onChanged: (v) => next = v,
               decoration: InputDecoration(
                 labelText: t('كلمة المرور الجديدة', 'New password'),
+                helperText: passwordHint(locale == 'ar'),
+                helperMaxLines: 2,
               ),
             ),
             const SizedBox(height: 20),
@@ -1128,14 +1174,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
     );
     if (confirmed != true) return;
     try {
-      await api.call('/api/commands', {
-        'command': 'password',
-        'data': {'current': current, 'password': next},
-      });
-      profile = await loadProfile();
-      unawaited(restorePush());
-      updateHome(() {});
-      startSync();
+      await savePassword(current, next);
+      await refreshAfterPassword();
     } catch (e) {
       toastError(e.toString());
     }
@@ -1313,7 +1353,14 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
                   await Navigator.of(context).push(
                     trackPageRoute(
                       context,
-                      builder: (_) => AccountSettings(
+                      builder: (settingsContext) => AccountSettings(
+                        closeCurrent: () async {
+                          await endSession();
+                          if (settingsContext.mounted && profile == null)
+                            Navigator.of(
+                              settingsContext,
+                            ).popUntil((r) => r.isFirst);
+                        },
                         api: api,
                         deviceSwitch: item.$1 != 'notification-preferences'
                             ? null

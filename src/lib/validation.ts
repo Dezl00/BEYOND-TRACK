@@ -6,10 +6,9 @@ export const uuid = z.uuid();
 const short = z.string().trim().min(1).max(200);
 export const password = z
   .string()
-  .min(12, ar.errors.password)
+  .min(8, ar.errors.password)
   .max(72, ar.errors.password)
-  .regex(/[A-Za-z\u0600-\u06ff]/, ar.errors.password)
-  .regex(/[0-9]/, ar.errors.password)
+  .regex(/\S/, ar.errors.password)
   .refine((v) => new TextEncoder().encode(v).length <= 72, ar.errors.password);
 export const qty = z
   .union([z.string(), z.number()])

@@ -46,6 +46,10 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "online.beyondtrack.app/device")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "deviceModel" -> {
+                        result.success(android.os.Build.MODEL)
+                        return@setMethodCallHandler
+                    }
                     "openLegalPage" -> {
                         val page = call.arguments
                         if (page != "privacy" && page != "terms") {
