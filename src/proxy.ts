@@ -20,6 +20,7 @@ export function proxy(request: NextRequest) {
     "/pwa-512.png",
     "/pwa-maskable.png",
     "/manifest.webmanifest",
+    "/robots.txt",
     "/en.webmanifest",
     "/offline",
   ].includes(path);
