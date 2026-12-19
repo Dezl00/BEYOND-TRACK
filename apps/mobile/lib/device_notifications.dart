@@ -23,6 +23,19 @@ class DeviceNotifications {
   }
 
   Future<bool> soundEnabled() async {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        return await const MethodChannel(
+              'online.beyondtrack.app/device',
+            ).invokeMethod<bool>('notificationSoundEnabled') ??
+            true;
+      } on MissingPluginException {
+        return true;
+      } on PlatformException {
+        // A failed channel query must not prevent push registration.
+        return true;
+      }
+    }
     if (Firebase.apps.isEmpty) await Firebase.initializeApp();
     final settings = await FirebaseMessaging.instance.getNotificationSettings();
     return settings.authorizationStatus == AuthorizationStatus.authorized &&

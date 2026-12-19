@@ -1,3 +1,4 @@
+import 'dart:ui' show ImageFilter;
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -90,23 +91,11 @@ class _GlassSwitchState extends State<GlassSwitch> {
                   ),
                 ),
               )
-            : Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (Theme.of(context).platform == TargetPlatform.iOS)
-                    CupertinoSwitch(
-                      value: widget.value,
-                      onChanged: widget.onChanged,
-                      activeTrackColor: trackGreen,
-                    )
-                  else
-                    Switch(
-                      value: widget.value,
-                      onChanged: widget.onChanged,
-                      activeTrackColor: trackGreen.withValues(alpha: .90),
-                      activeThumbColor: Colors.white,
-                    ),
-                ],
+            : Center(
+                child: CupertinoSwitch(
+                  value: widget.value,
+                  onChanged: widget.onChanged,
+                ),
               ),
       ),
     );
@@ -133,6 +122,44 @@ class GlassSwitchListTile extends StatelessWidget {
       trailing: GlassSwitch(value: value, onChanged: onChanged),
     ),
   );
+}
+
+class GlassCapsule extends StatelessWidget {
+  const GlassCapsule({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: const ShapeDecoration(
+        shape: StadiumBorder(),
+        shadows: [
+          BoxShadow(
+            color: Color(0x22000000),
+            blurRadius: 14,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(40),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Material(
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: colors.onSurface.withValues(alpha: .12),
+                width: .7,
+              ),
+            ),
+            color: colors.surface.withValues(alpha: .78),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class GlassHeaderButton extends StatefulWidget {
@@ -210,18 +237,10 @@ class _GlassHeaderButtonState extends State<GlassHeaderButton> {
               },
             )
           : widget.symbol == 'plus' && widget.title == null
-          ? Material(
-              shape: CircleBorder(
-                side: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-              ),
-              color: Theme.of(
-                context,
-              ).colorScheme.surface.withValues(alpha: .72),
+          ? GlassCapsule(
               child: IconButton(
                 onPressed: widget.onPressed,
-                icon: const Icon(Icons.add_rounded, size: 28),
+                icon: const Icon(CupertinoIcons.plus, size: 26),
                 color: Theme.of(context).colorScheme.onSurface,
               ),
             )

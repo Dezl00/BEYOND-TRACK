@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:printing/printing.dart' show Printing, PdfPreviewCustom;
+import 'page_motion.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'api.dart';
@@ -134,48 +136,199 @@ Future<void> previewDocument(
 ) async {
   try {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      final asset = await rootBundle.loadString('assets/brand/logo.svg');
-      final family = api.locale == 'ar' ? 'IBMPlexSansArabic' : 'IBMPlexSans';
-      final faces = await Future.wait([
-        for (final weight in ['Regular', 'SemiBold'])
-          rootBundle
-              .load('assets/fonts/$family-$weight.ttf')
-              .then(
-                (data) =>
-                    '@font-face{font-family:Track;font-weight:${weight == 'Regular' ? 400 : 600};src:url(data:font/ttf;base64,${base64Encode(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes))}) format("truetype")}',
-              ),
-      ]);
+    final session = api.session;
+    final rtl = api.locale == 'ar';
+    final asset = await rootBundle.loadString('assets/brand/logo.svg');
+    final family = rtl ? 'IBMPlexSansArabic' : 'IBMPlexSans';
+    final faces = await Future.wait([
+      for (final weight in ['Regular', 'SemiBold'])
+        rootBundle
+            .load('assets/fonts/$family-$weight.ttf')
+            .then(
+              (data) =>
+                  '@font-face{font-family:Track;font-weight:${weight == 'Regular' ? 400 : 600};src:url(data:font/ttf;base64,${base64Encode(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes))}) format("truetype")}',
+            ),
+    ]);
+    if (!context.mounted ||
+        api.session != session ||
+        ModalRoute.isCurrentOf(context) == false)
+      return;
+    final html = documentHtml(
+      title,
+      rtl,
+      asset.substring(asset.indexOf('<svg')),
+      details,
+      tables,
+      fontCss:
+          faces.join() +
+          (defaultTargetPlatform == TargetPlatform.android
+              ? '@page{@bottom-left{content:counter(page) " / " counter(pages);font:9pt Track}}'
+              : ''),
+    );
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await Navigator.of(context).push(
+        trackPageRoute<void>(
+          context,
+          builder: (_) =>
+              _DocumentPreview(title: title, html: html, arabic: rtl),
+        ),
+      );
+    } else {
       await documents.invokeMethod('previewDocument', {
         'dark': dark,
         'title': title,
-        'rtl': api.locale == 'ar',
-        'html': documentHtml(
-          title,
-          api.locale == 'ar',
-          asset.substring(asset.indexOf('<svg')),
-          details,
-          tables,
-          fontCss: faces.join(),
-        ),
-      });
-    } else {
-      await documents.invokeMethod('printDocument', {
-        'title': title,
-        'rtl': api.locale == 'ar',
-        'text': [
-          title,
-          for (final e in details.entries) '${e.key}: ${e.value ?? '—'}',
-          for (final table in tables) ...[
-            table.title,
-            table.headers.join(' · '),
-            for (final row in table.rows) row.map((v) => v ?? '—').join(' · '),
-          ],
-        ].join('\n'),
+        'rtl': rtl,
+        'html': html,
       });
     }
   } catch (e) {
     if (context.mounted) TrackToast.error(context, e.toString());
+  }
+}
+
+class _DocumentPreview extends StatefulWidget {
+  const _DocumentPreview({
+    required this.title,
+    required this.html,
+    required this.arabic,
+  });
+  final String title, html;
+  final bool arabic;
+  @override
+  State<_DocumentPreview> createState() => _DocumentPreviewState();
+}
+
+class _DocumentPreviewState extends State<_DocumentPreview>
+    with WidgetsBindingObserver {
+  late final Future<Uint8List> pdf;
+  bool busy = false;
+  String t(String ar, String en) => widget.arabic ? ar : en;
+  String get filename {
+    final name = widget.title
+        .replaceAll(RegExp(r'[\/\\:*?"<>|\x00-\x1f]'), '-')
+        .trim();
+    return (name.isEmpty
+            ? 'BEYOND TRACK'
+            : String.fromCharCodes(name.runes.take(60))) +
+        '.pdf';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Use Android WebView's print layout for the same embedded fonts, SVG and
+    // page breaks as the iPhone template. All actions reuse the preview bytes.
+    pdf = Printing.convertHtml(
+      html: widget.html,
+    ).timeout(const Duration(seconds: 45));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> run(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await action();
+    } catch (_) {
+      if (mounted)
+        TrackToast.error(
+          context,
+          t('تعذّر تصدير الملف', 'Unable to export the PDF'),
+        );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = Center(
+      child: Text(t('تعذّر إعداد الملف', 'Unable to prepare PDF')),
+    );
+    return FutureBuilder<Uint8List>(
+      future: pdf,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        return Scaffold(
+          appBar: AppBar(
+            leading: const CloseButton(),
+            title: Text(
+              widget.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            actions: [
+              if (bytes != null) ...[
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  onPressed: busy
+                      ? null
+                      : () => run(
+                          () => documents.invokeMethod<void>('saveFile', {
+                            'bytes': bytes,
+                            'name': filename,
+                            'mime': 'application/pdf',
+                          }),
+                        ),
+                  child: Text(t('حفظ', 'Save')),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  onPressed: busy
+                      ? null
+                      : () => run(() async {
+                          await Printing.sharePdf(
+                            bytes: bytes,
+                            filename: filename,
+                          );
+                        }),
+                  child: Text(t('مشاركة', 'Share')),
+                ),
+                IconButton(
+                  tooltip: t('طباعة', 'Print'),
+                  icon: const Icon(Icons.print_outlined),
+                  onPressed: busy
+                      ? null
+                      : () => run(() async {
+                          await Printing.layoutPdf(
+                            name: filename,
+                            dynamicLayout: false,
+                            onLayout: (_) => bytes,
+                          );
+                        }),
+                ),
+              ],
+            ],
+          ),
+          body: snapshot.hasError
+              ? error
+              : bytes == null
+              ? const Center(child: CircularProgressIndicator())
+              : SafeArea(
+                  child: PdfPreviewCustom(
+                    build: (_) => bytes,
+                    scrollViewDecoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainer,
+                    ),
+                    onError: (_, _) => error,
+                  ),
+                ),
+        );
+      },
+    );
   }
 }
 

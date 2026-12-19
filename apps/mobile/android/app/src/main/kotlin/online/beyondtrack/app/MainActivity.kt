@@ -3,12 +3,14 @@ package online.beyondtrack.app
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.KeyguardManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.CancellationSignal
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
@@ -39,6 +41,73 @@ class MainActivity : FlutterActivity() {
         // Keep the resource name stable across application upgrades.
         val name = resources.getResourceEntryName(R.raw.track_notification)
         return Uri.parse("android.resource://$packageName/raw/$name")
+    }
+
+    private fun notificationSound(): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return soundUri()
+        return getSystemService(NotificationManager::class.java)
+            ?.getNotificationChannel(channelId)
+            ?.takeIf { it.importance >= NotificationManager.IMPORTANCE_DEFAULT }
+            ?.sound
+    }
+
+    private var unlockSignal: CancellationSignal? = null
+
+    private fun unlock(result: MethodChannel.Result) {
+        val manager = getSystemService(KeyguardManager::class.java)
+        if (pending != null || manager?.isDeviceSecure != true) {
+            result.success(false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val methods = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            val biometrics = getSystemService(BiometricManager::class.java)
+            if (biometrics?.canAuthenticate(methods) == BiometricManager.BIOMETRIC_SUCCESS) {
+                val prompt = BiometricPrompt.Builder(this)
+                    .setTitle("BEYOND TRACK")
+                    .setAllowedAuthenticators(methods)
+                    .build()
+                val signal = CancellationSignal()
+                unlockSignal = signal
+                pending = result
+                try {
+                    prompt.authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                        private fun complete(success: Boolean) {
+                            if (unlockSignal !== signal) return
+                            unlockSignal = null
+                            pending = null
+                            result.success(success)
+                        }
+                        override fun onAuthenticationSucceeded(auth: BiometricPrompt.AuthenticationResult) = complete(true)
+                        override fun onAuthenticationError(code: Int, message: CharSequence) = complete(false)
+                    })
+                    return
+                } catch (_: RuntimeException) {
+                    unlockSignal = null
+                    pending = null
+                }
+            }
+        }
+        // Older devices and unsupported combinations keep the system credential prompt.
+        val credential = manager.createConfirmDeviceCredentialIntent("BEYOND TRACK", null)
+        if (credential == null) {
+            result.success(false)
+            return
+        }
+        pending = result
+        try {
+            startActivityForResult(credential, 7511)
+        } catch (_: android.content.ActivityNotFoundException) {
+            pending = null
+            result.success(false)
+        }
+    }
+
+    override fun onDestroy() {
+        unlockSignal?.cancel()
+        unlockSignal = null
+        super.onDestroy()
     }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
@@ -90,14 +159,6 @@ class MainActivity : FlutterActivity() {
                         } catch(e:Exception){saveResult=null;saveBytes=null;result.error("save",e.message,null)}
                         return@setMethodCallHandler
                     }
-                    "printDocument" -> {
-                        val title=call.argument<String>("title") ?: "BEYOND TRACK"
-                        try {
-                            val adapter=TrackPrintAdapter(title,call.argument<String>("text").orEmpty(),call.argument<Boolean>("rtl")==true){result.success(null)}
-                            (getSystemService(Context.PRINT_SERVICE) as android.print.PrintManager).print(title,adapter,null)
-                        } catch(e:Exception){result.error("print",e.message,null)}
-                        return@setMethodCallHandler
-                    }
                     "pickFiles" -> {
                         if (fileSelection != null) { result.success(emptyList<String>()); return@setMethodCallHandler }
                         fileSelection = result
@@ -135,9 +196,13 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                         return@setMethodCallHandler
                     }
+                    "notificationSoundEnabled" -> {
+                        result.success(notificationSound() != null)
+                        return@setMethodCallHandler
+                    }
                     "foregroundTone" -> {
                         val manager = getSystemService(NotificationManager::class.java)
-                        val sound = if (Build.VERSION.SDK_INT >= 26) manager?.getNotificationChannel(channelId)?.takeIf { it.importance >= NotificationManager.IMPORTANCE_DEFAULT }?.sound else soundUri()
+                        val sound = notificationSound()
                         if (sound != null && getSystemService(AudioManager::class.java)?.ringerMode == AudioManager.RINGER_MODE_NORMAL && manager?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL)
                             RingtoneManager.getRingtone(this, sound)?.play()
                         result.success(null)
@@ -148,14 +213,7 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
-                val manager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-                val prompt = manager.createConfirmDeviceCredentialIntent("BEYOND TRACK", null)
-                if (prompt == null || pending != null) {
-                    result.success(false)
-                } else {
-                    pending = result
-                    startActivityForResult(prompt, 7511)
-                }
+                unlock(result)
             }
     }
 
@@ -185,7 +243,7 @@ class MainActivity : FlutterActivity() {
             fileSelection = null
             captureUri = null
         }
-        if (requestCode == 7511) {
+        if (requestCode == 7511 && unlockSignal == null) {
             pending?.success(resultCode == RESULT_OK)
             pending = null
         }

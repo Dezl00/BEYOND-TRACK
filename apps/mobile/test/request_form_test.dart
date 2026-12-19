@@ -48,37 +48,41 @@ class MemoryDraft extends SubmissionQueue {
 }
 
 void main() {
-  testWidgets('right edge swipe respects draft confirmation on iOS', (t) async {
-    final api = FormApi()..locale = 'en';
-    addTearDown(api.client.close);
-    final queue = MemoryDraft(api);
-    await t.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(
-          platform: TargetPlatform.iOS,
-          pageTransitionsTheme: const PageTransitionsTheme(
-            builders: {TargetPlatform.iOS: InteractivePageMotion()},
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('right edge swipe respects draft confirmation on $platform', (
+      t,
+    ) async {
+      final api = FormApi()..locale = 'en';
+      addTearDown(api.client.close);
+      final queue = MemoryDraft(api);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            platform: platform,
+            pageTransitionsTheme: PageTransitionsTheme(
+              builders: {platform: const InteractivePageMotion()},
+            ),
           ),
+          builder: (c, w) => MediaQuery(
+            data: MediaQuery.of(c).copyWith(disableAnimations: true),
+            child: w!,
+          ),
+          home: const Scaffold(body: Text('Origin')),
         ),
-        builder: (c, w) => MediaQuery(
-          data: MediaQuery.of(c).copyWith(disableAnimations: true),
-          child: w!,
-        ),
-        home: const Scaffold(body: Text('Origin')),
-      ),
-    );
-    final ctx = t.element(find.text('Origin'));
-    openRequestForm(ctx, api, queue, 'north', false);
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField).first, 'Keep me');
-    await t.dragFrom(const Offset(790, 35), const Offset(-350, 0));
-    await t.pumpAndSettle();
-    expect(find.text('Leave this request?'), findsOneWidget);
-    await t.tap(find.text('Save draft'));
-    await t.pumpAndSettle();
-    expect(queue.saved?['notes'], 'Keep me');
-    expect(find.text('Origin'), findsOneWidget);
-  });
+      );
+      final ctx = t.element(find.text('Origin'));
+      openRequestForm(ctx, api, queue, 'north', false);
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).first, 'Keep me');
+      await t.dragFrom(const Offset(790, 35), const Offset(-350, 0));
+      await t.pumpAndSettle();
+      expect(find.text('Leave this request?'), findsOneWidget);
+      await t.tap(find.text('Save draft'));
+      await t.pumpAndSettle();
+      expect(queue.saved?['notes'], 'Keep me');
+      expect(find.text('Origin'), findsOneWidget);
+    });
+  }
   testWidgets('save incomplete draft, restore it, edit and slide to submit', (
     tester,
   ) async {

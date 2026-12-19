@@ -1,5 +1,5 @@
 name: beyond_track
-description: BEYOND TRACK for Android
+description: BEYOND TRACK for Android and iOS
 publish_to: none
 version: 1.2.4+9
 environment:
@@ -19,6 +19,8 @@ dependencies:
   http: ^1.6.0
   file_selector: ^1.1.0
   flutter_svg: ^2.2.0
+  cupertino_icons: ^2.0.0
+  printing: 6.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

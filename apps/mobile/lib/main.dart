@@ -191,6 +191,13 @@ ColorScheme trackColors(bool dark) {
   );
 }
 
+class _TrackScrollBehavior extends MaterialScrollBehavior {
+  const _TrackScrollBehavior();
+
+  @override
+  TargetPlatform getPlatform(BuildContext context) => TargetPlatform.iOS;
+}
+
 class TrackApp extends StatefulWidget {
   const TrackApp({super.key});
   @override
@@ -222,10 +229,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       if (!mounted || session != api.session) return;
       final authorized = enabled && await devicePush.authorized();
       await devicePush.foregroundSound(authorized);
-      final soundEnabled =
-          !authorized ||
-          defaultTargetPlatform != TargetPlatform.iOS ||
-          await devicePush.soundEnabled();
+      final soundEnabled = !authorized || await devicePush.soundEnabled();
       if (authorized && devicePush.registered == null) {
         await api.storage.delete(key: 'notifySynced:$user');
         await api.storage.write(key: 'notifyPending:$user', value: '1');
@@ -242,8 +246,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             TrackToast.info(
               target,
               t(
-                'فعّل تنبيهات وصوت الإشعارات للتطبيق من إعدادات iPhone',
-                'Enable alerts and notification sounds for this app in iPhone Settings',
+                'فعّل التنبيهات وصوت الإشعارات من إعدادات التطبيق',
+                'Enable alerts and notification sounds in app settings',
               ),
               actionLabel: t('الإعدادات', 'Settings'),
               onAction: devicePush.openSettings,
@@ -298,8 +302,8 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
             target,
             error.soundDisabled
                 ? t(
-                    'فعّل تنبيهات وصوت الإشعارات للتطبيق من إعدادات iPhone',
-                    'Enable alerts and notification sounds for this app in iPhone Settings',
+                    'فعّل التنبيهات وصوت الإشعارات من إعدادات التطبيق',
+                    'Enable alerts and notification sounds in app settings',
                   )
                 : t(
                     'يحتاج التطبيق إلى إذن الإشعارات',
@@ -561,6 +565,17 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
   }
 
   Future<void> syncAppearance() async {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      SystemChrome.setSystemUIOverlayStyle(
+        SystemUiOverlayStyle(
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarIconBrightness: dark
+              ? Brightness.light
+              : Brightness.dark,
+        ),
+      );
+      return;
+    }
     if (defaultTargetPlatform != TargetPlatform.iOS) return;
     try {
       await const MethodChannel(
@@ -722,6 +737,7 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       borderSide: BorderSide(color: scheme.outlineVariant),
     );
     return MaterialApp(
+      scrollBehavior: const _TrackScrollBehavior(),
       navigatorObservers: [glassRoutes],
       scaffoldMessengerKey: messenger,
       debugShowCheckedModeBanner: false,
@@ -791,10 +807,14 @@ class _TrackAppState extends State<TrackApp> with WidgetsBindingObserver {
       theme: ThemeData(
         colorScheme: scheme.copyWith(shadow: Colors.transparent),
         shadowColor: Colors.transparent,
+        actionIconTheme: ActionIconThemeData(
+          backButtonIconBuilder: (_) =>
+              const Icon(Icons.arrow_back_ios_new_rounded),
+        ),
         pageTransitionsTheme: PageTransitionsTheme(
           builders: {
             ...const PageTransitionsTheme().builders,
-            TargetPlatform.android: const DirectionalPageMotion(),
+            TargetPlatform.android: const InteractivePageMotion(),
             TargetPlatform.iOS: const InteractivePageMotion(),
           },
         ),

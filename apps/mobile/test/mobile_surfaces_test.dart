@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'dart:async';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:beyond_track/main.dart' show trackColors;
@@ -243,7 +244,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('All projects'), findsNothing);
       expect(find.byType(FloatingActionButton), findsNothing);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(CupertinoSwitch));
       await tester.pumpAndSettle();
       expect(api.commands.last['data']['active'], false);
       await tester.tap(find.text('Employee'));

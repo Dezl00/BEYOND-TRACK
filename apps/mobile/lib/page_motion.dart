@@ -65,10 +65,7 @@ PageRoute<T> trackPageRoute<T>(
   required WidgetBuilder builder,
   RouteSettings? settings,
 }) {
-  if (Theme.of(context).platform == TargetPlatform.iOS) {
-    return _InteractiveRoute<T>(builder: builder, settings: settings);
-  }
-  return MaterialPageRoute<T>(builder: builder, settings: settings);
+  return _InteractiveRoute<T>(builder: builder, settings: settings);
 }
 
 // Exclude just the pointers originating on horizontal controls. Vertical
@@ -90,10 +87,9 @@ class BackSwipeExclusion extends StatelessWidget {
 class _PageDrag extends HorizontalDragGestureRecognizer {
   static const edgeWidth = 48.0;
   late double Function() rightEdge;
-  bool restrictToRight = false;
   @override
   bool isPointerAllowed(PointerEvent event) =>
-      (!restrictToRight || event.localPosition.dx >= rightEdge() - edgeWidth) &&
+      event.localPosition.dx >= rightEdge() - edgeWidth &&
       !BackSwipeExclusion._pointers.contains(event.pointer) &&
       super.isPointerAllowed(event);
 }
@@ -137,7 +133,6 @@ class _BackDragState extends State<BackDrag> {
         (g) {
           g.rightEdge = () => context.size!.width;
           g
-            ..restrictToRight = Theme.of(context).platform == TargetPlatform.iOS
             ..dragStartBehavior = DragStartBehavior.down
             ..onStart = (_) {
               width = context.size!.width;
@@ -148,9 +143,7 @@ class _BackDragState extends State<BackDrag> {
               if (!dragging) return;
               final step = d.delta.dx / width;
               final next = signedDistance + step;
-              signedDistance = next
-                  .clamp(-.9999, g.restrictToRight ? 0.0 : .9999)
-                  .toDouble();
+              signedDistance = next.clamp(-.9999, 0.0).toDouble();
               widget.update(signedDistance);
             }
             ..onCancel = () {
@@ -292,41 +285,6 @@ class _InteractiveRoute<T> extends MaterialPageRoute<T> {
       animation,
       secondaryAnimation,
       BackDrag(begin: begin, update: update, finish: finish, child: child),
-    );
-  }
-}
-
-class DirectionalPageMotion extends PageTransitionsBuilder {
-  const DirectionalPageMotion();
-
-  @override
-  Duration get transitionDuration => const Duration(milliseconds: 360);
-
-  @override
-  Duration get reverseTransitionDuration => transitionDuration;
-
-  @override
-  Widget buildTransitions<T>(
-    PageRoute<T> route,
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    final direction = Directionality.of(context);
-    final curve = CurveTween(curve: Curves.easeOutCubic);
-    return SlideTransition(
-      textDirection: direction,
-      position: animation
-          .drive(curve)
-          .drive(Tween(begin: const Offset(1, 0), end: Offset.zero)),
-      child: SlideTransition(
-        textDirection: direction,
-        position: secondaryAnimation
-            .drive(curve)
-            .drive(Tween(begin: Offset.zero, end: const Offset(-1, 0))),
-        child: child,
-      ),
     );
   }
 }
